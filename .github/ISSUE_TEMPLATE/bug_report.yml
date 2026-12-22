@@ -1,0 +1,63 @@
+name: Bug report
+description: Something in a document, script or hook of this repository is wrong. Security problems go through private reporting, not here.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This project does not accept code contributions. Bug reports are welcome: the
+        maintainer reads them and fixes confirmed bugs. For questions use Discussions in
+        the opl-netbox-plugins repository. Never report a security problem here.
+  - type: checkboxes
+    id: not-security
+    attributes:
+      label: Not a security issue
+      options:
+        - label: This is not a security issue (those are reported privately, see SECURITY.md).
+          required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version or commit
+      description: The plugin and its version, or the commit of this repository for a documentation or tooling bug.
+    validations:
+      required: true
+  - type: input
+    id: netbox-version
+    attributes:
+      label: NetBox version
+      placeholder: "4.7.6"
+    validations:
+      required: true
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+      placeholder: "3.12"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a fresh NetBox with only this plugin enabled where you can.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or traceback
+      description: Paste error messages and tracebacks as text.
+      render: shell

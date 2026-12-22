@@ -1,0 +1,11 @@
+OPL NetBox plugins
+Copyright 2026 David Johnnes
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The plugins extend NetBox (https://github.com/netbox-community/netbox), which is
+licensed separately under the Apache License, Version 2.0. NetBox is a trademark of
+NetBox Labs; this project is not affiliated with or endorsed by NetBox Labs.
+
+CODE_OF_CONDUCT.md is adapted from the Contributor Covenant, version 3.0
+(https://www.contributor-covenant.org/version/3/0/), licensed under CC BY-SA 4.0.

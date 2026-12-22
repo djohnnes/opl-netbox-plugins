@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and news
+    url: https://github.com/djohnnes/opl-netbox-plugins/discussions
+    about: Questions, announcements and general talk for all the OPL plugins, in the opl-netbox-plugins repository.
+  - name: Security vulnerability
+    url: https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability
+    about: Report vulnerabilities privately (Security and quality tab, Report a vulnerability), never in a public issue.
