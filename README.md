@@ -53,6 +53,13 @@ maintained by its author alone. See [CONTRIBUTING.md](CONTRIBUTING.md).
 The [code of conduct](CODE_OF_CONDUCT.md) applies in issues and discussions. Governance is
 described in [GOVERNANCE.md](GOVERNANCE.md).
 
+## Professional services
+
+The plugins are maintained by David Johnnes. Available for hire: installation and
+integration with your systems, data migration into a plugin, custom extensions, and
+upgrades to new NetBox versions. See [SERVICES.md](SERVICES.md), or write to
+<David.johnnes@gmail.com>.
+
 ## Licence
 
 Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Maintainer: David Johnnes.

@@ -6,3 +6,6 @@ contact_links:
   - name: Security vulnerability
     url: https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability
     about: Report vulnerabilities privately (Security and quality tab, Report a vulnerability), never in a public issue.
+  - name: Professional services
+    url: https://github.com/djohnnes/opl-netbox-plugins/blob/main/SERVICES.md
+    about: Installation, integration, data migration, custom extensions and NetBox upgrades for your own environment, as a paid service.

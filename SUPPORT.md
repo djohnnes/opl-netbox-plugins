@@ -14,6 +14,7 @@ off and point here.
 | Talk about anything else on topic | Discussions, category **General** |
 | Report a security problem | Private vulnerability reporting, see [SECURITY.md](SECURITY.md) |
 | Send code or a patch | Not accepted, see [CONTRIBUTING.md](CONTRIBUTING.md) |
+| Hire the maintainer for work in your own environment | See [SERVICES.md](SERVICES.md) |
 
 ## Discussion categories
 
@@ -29,4 +30,6 @@ The project is maintained by one person, on a best-effort basis. There is no pro
 response time, no support agreement and no guarantee that a question is answered or a bug
 is fixed in any given period. A bug report that follows the form (versions, steps to
 reproduce, expected and actual behaviour, logs) is the one most likely to be fixed.
+Paid work in your own environment is a separate matter, described in
+[SERVICES.md](SERVICES.md).
 The [code of conduct](CODE_OF_CONDUCT.md) applies in every issue and discussion.
