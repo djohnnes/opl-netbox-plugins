@@ -94,6 +94,24 @@ This roadmap is a proposal. Nothing has been built. Milestone 1 of each plugin i
 
 **Milestone 2 and later:** agent registry link and rule 9, rule 8, `SelfHostedInferenceCost` and rule 14, the FOCUS-shaped export, Parquet, the worklist, webhooks.
 
+### OPL-16. Regulated ICT asset and service-dependency register (`netbox-ict-register`)
+
+**Milestone 1 (first version):** the rule data models (`RuleSet`, `RuleSetActivation`, `CodeList`, `CodeListEntry`, `FieldRequirement`, `RuleDeadline`) with the rows of the two DORA rule sets; `LegalEntity`, `EntityBranch`, `IctProvider`, `BusinessFunction`, `ContractualArrangement`, `ArrangementUse`, `ArrangementService`, `ServiceDataLocation`, `SupplyChainLink`, `ServiceAssessment`, `RegisterReport`, `OptionDefinition`, `AssetRecord`, `Dependency`, `LocationCountry`; rules 1 to 18; the function, arrangement and report pages; the core-object tabs; the asset inventory view; the CSV export of the fifteen tables.
+
+**Milestone 2 and later:** the NIS2 rule set with `ProviderOffering`; the UK rule sets with `AssetDesignation`, rules 20 and 21 and a table of the code's measures with their deadlines; rule 19; a group view across entities; a copy of the change history that outlives NetBox's change-log retention; the xBRL-CSV filing package once the taxonomy is read; plugin 8's AI system model as a `Dependency` target.
+
+### OPL-17. High-density power distribution (`netbox-power-distribution`)
+
+**Milestone 1 (first version):** `Busway`, `TapOff`, `RackBusbar`, `BusbarConnection`, `PowerShelf`, `BackupUnit`, `PowerFinding`; rules 1 to 15; the standard views and the power panel, busway, rack and device views; REST and GraphQL.
+
+**Milestone 2 and later:** `PowerRack` with its output panel (rule 17); `RackPowerBudget` (rule 18); leg balance per busway (rule 16); import of saved Redfish responses with observed battery health (rule 19); a row view across the racks one power rack serves.
+
+### OPL-18. Wireless-WAN subscription inventory (`netbox-cellular`)
+
+**Milestone 1 (first version):** CellularModem, SimSlot, SimCard, Euicc, SimProfile, MobileSubscription, DataPlan, AccessPointName; rules 1–16; the device tab, the contract report, CSV import.
+
+**Milestone 2 and later:** OutOfBandPath and rule 17; SatelliteTerminal; EuiccManager; the remaining `ProfileInfo` elements; 5G subscription identifiers that are not IMSI-based.
+
 ## Suggested build order
 
 In this section "plugin N" means OPL-0N or OPL-N. The order is a proposal. It weighs how settled each plugin's standard is, which plugins depend on others, and how strong the overlap with existing products is. It can change when an open question is answered.
@@ -118,3 +136,9 @@ In this section "plugin N" means OPL-0N or OPL-N. The order is a proposal. It we
 8. **AI system register (plugin 8).** Regulation (EU) 2026/1744 must be read in the Official Journal and Annex VIII confirmed first; the high-risk dates already moved once in 2026.
 9. **AI incident register (plugin 14).** It waits for the same reading of Regulation 2026/1744 and for legal advice on day counting and on whether an incomplete initial report stops the clock; it gains from plugin 8 being in place.
 10. **AI spend allocation (plugin 15).** FOCUS 1.5 was published on 3 December 2026 and providers' support is not confirmed; overlap with FinOps platforms is high. Build only after a FinOps user confirms the join is wanted.
+
+**Plugins 16 to 18** are not yet ranked against each other:
+
+- **Regulated ICT register (plugin 16).** Its template columns are read in the Official Journal as corrected on 19 September 2025, and it needs no other plugin. It competes with a schema file for NetBox Labs' Custom Objects plugin, and the accepted filing format is not yet read. Build only after users confirm they want the rules, the derived columns and the template export over a schema file.
+- **High-density power distribution (plugin 17).** It needs no other plugin, and its reference documents are released (Open Rack V3 specifications, Mt. Diablo 1.0.0 of October 2026, Redfish schemas). Before building, the maintainers' intention for core's power model must be asked, since core's physical model is still being extended; the busbar's current rating and the power rack's row-level equipment are open questions. Build the busway and rack busbar models first; the power rack waits for the 800 V DC documents to be read.
+- **Wireless-WAN subscription inventory (plugin 18).** Its identifier rules are anchored in 3GPP TS 23.003, ITU-T E.118, E.212 and E.164 and GSMA SGP.22, SGP.29 and SGP.32, but the recorded demand is one community thread. Build only after users confirm they want it.

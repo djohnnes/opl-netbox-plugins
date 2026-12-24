@@ -1,6 +1,6 @@
 # OPL NetBox plugins
 
-OPL is an independent open-source project that builds fifteen plugins for
+OPL is an independent open-source project that builds eighteen plugins for
 [NetBox](https://github.com/netbox-community/netbox) 4.7, each covering a domain NetBox core
 does not model today. This repository is the project's front page: the overview, the
 designs, the roadmap and the community place (Discussions) for all the plugin repositories.
@@ -33,6 +33,9 @@ Each plugin is its own repository and Python package, identified by its OPL id.
 | OPL-13 | [`netbox-ai-threats`](https://github.com/djohnnes/netbox-ai-threats) | AI threat catalogue | design phase |
 | OPL-14 | [`netbox-ai-incidents`](https://github.com/djohnnes/netbox-ai-incidents) | AI incident records | design phase |
 | OPL-15 | [`netbox-ai-spend`](https://github.com/djohnnes/netbox-ai-spend) | AI spend tracking | design phase |
+| OPL-16 | [`netbox-ict-register`](https://github.com/djohnnes/netbox-ict-register) | ICT asset and service register | design phase |
+| OPL-17 | [`netbox-power-distribution`](https://github.com/djohnnes/netbox-power-distribution) | High-density power distribution | design phase |
+| OPL-18 | [`netbox-cellular`](https://github.com/djohnnes/netbox-cellular) | Wireless-WAN subscription inventory | design phase |
 <!-- plugins-table:end -->
 
 How the plugins relate is described in

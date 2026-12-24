@@ -1,15 +1,16 @@
 # Common design rules
 
-These rules apply to all fifteen OPL plugins (OPL-01 to OPL-15). They state facts about NetBox 4.7.6 that every plugin design relies on.
+These rules apply to all eighteen OPL plugins (OPL-01 to OPL-18). They state facts about NetBox 4.7.6 that every plugin design relies on.
 
 The following NetBox 4.7.6 facts were taken from the NetBox 4.7.6 source code (paths relative to the `netbox/` folder of the source tree). Every plugin follows them.
 
 **Core models.** Every core model named in this document exists in 4.7.6:
 
-- `dcim`: `Device`, `Interface`, `Module`, `ModuleType`, `ModuleTypeProfile`, `Site`, `Location`, `Rack`, `PowerFeed`, `Platform`, `Cable`;
+- `dcim`: `Device`, `Interface`, `Module`, `ModuleType`, `ModuleTypeProfile`, `Site`, `Location`, `Rack`, `PowerFeed`, `Platform`, `Cable`, `Region`, `DeviceType`, `Manufacturer`, `PowerPanel`, `PowerPort`, `PowerOutlet`, `ConsoleServerPort`, `InventoryItem`;
 - `ipam`: `Prefix`, `IPAddress`, `VRF`, `Service`, `FHRPGroup`;
 - `virtualization`: `VirtualMachine`, `Cluster`;
-- `circuits`: `Circuit`;
+- `circuits`: `Circuit`, `CircuitTermination`, `Provider`, `ProviderAccount`;
+- `wireless`: `WirelessLink`;
 - `tenancy`: `Tenant`, `Contact`, `ContactAssignment`, `ContactRole`;
 - `users`: `User`, `Token`, `Owner`; `core`: `ObjectChange`.
 
@@ -39,5 +40,5 @@ The cooling models of 4.7 are `dcim.CoolingSource`, `dcim.CoolingFeed`, `dcim.Co
 
 - **Unconfirmed points.** A value, statement or reference that could not be confirmed in a primary source is marked with a reference to an open question (for example "(open question Q3)"). The questions are listed at the end of the plugin's design document, and the maintainer tracks each one.
 - **Rules are enforced in `clean()`.** A rule listed under "Rules enforced on save" sits in the model's `clean()`. NetBox 4.7.6 runs `clean()` for the UI form, for CSV import (both through model forms) and for the REST API, whose serializers call `full_clean()` on the instance (`netbox/api/serializers/base.py:142`). The three ways in therefore accept and refuse the same input. Where a rule is enforced elsewhere (in `save()`, at export time, by an importer, by a signal receiver or by a background job), its specification says so.
-- **Numbering.** Plugins are numbered 1 to 15 throughout and referred to as "plugin N". Rule numbers are local to each plugin.
+- **Numbering.** Plugins are numbered 1 to 18 throughout and referred to as "plugin N". Rule numbers are local to each plugin.
 - **Standards and law.** Article numbers and clause references tell the reader where a field or rule comes from. They are not a statement that a legal duty applies to the operator; legal classification is the operator's decision.

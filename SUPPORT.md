@@ -1,6 +1,6 @@
 # Support and community
 
-The project has one community place for all fifteen plugin repositories and this
+The project has one community place for all eighteen plugin repositories and this
 one: [Discussions](https://github.com/djohnnes/opl-netbox-plugins/discussions) in this repository. Plugin repositories have Discussions turned
 off and point here.
 
