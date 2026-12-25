@@ -1,14 +1,12 @@
 # Roadmap
 
-This roadmap is a proposal. Nothing has been built. Milestone 1 of each plugin is its first version; milestone 2 and later hold the items the design defers. No durations are given.
+This roadmap is a proposal. Nothing has been built. Milestone 1 of each plugin is its first version; milestone 2 and later hold the items the design defers. OPL-01 is not split; its whole design is one milestone. No durations are given.
 
 ## Milestones per plugin
 
 ### OPL-01. Segment Routing and SRv6 plan (`netbox-segment-routing`)
 
-**Milestone 1 (first version):** SRDomain, Locator, SID and FlexAlgoDefinition; rules 1–6; allocation; the device tab.
-
-**Milestone 2 and later:** SR-MPLS, SR Policies, the drift check.
+**Full design, built as one milestone:** the SRv6 plan with compressed SIDs, flexible algorithms, SR-MPLS and SR Policies; rules 1–14 and the two warnings; allocation; the domain view and the device tab; config-template examples; the drift check.
 
 ### OPL-02. Network timing: PTP and SyncE (`netbox-timing`)
 
