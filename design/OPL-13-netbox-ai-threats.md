@@ -1,160 +1,228 @@
 # OPL-13. AI threat exposure map (`netbox-ai-threats`)
 
 - Package: `netbox-ai-threats`
-- Status: Proposal; nothing is built.
-- NetBox version: 4.7.6.
+- Status: Proposal; nothing is built
+- NetBox: 4.7.6
 
 ## Problem
 
-Security teams map AI threats (an attacker poisons training data, injects a prompt, abuses an agent's tools) to a taxonomy, but the mapping usually lives in a slide or a GRC (governance, risk and compliance) tool that does not know where the AI system runs. The question that matters is: "which of our systems are exposed to technique X, on which hosts, in which tenant and site, and what have we done about it?" NetBox holds the hosts, addresses, tenants and services. This plugin adds a versioned catalogue of threat techniques imported from the official data, and an assessment record that ties each technique to a concrete NetBox object, with a status, an owner and an expiry for accepted risk.
+Security teams map AI threats (an attacker poisons training data, injects a prompt, abuses an agent's tools) to a taxonomy, but the mapping usually lives in a slide or a governance tool that does not know where the AI system runs. The question that matters is: "which of our systems are exposed to technique X, on which hosts, in which tenant and site, and what have we done about it?" NetBox holds the hosts, addresses, tenants and services.
+
+This plugin adds a versioned catalogue of threat techniques imported from the published data. An assessment record ties a technique to a NetBox object, with a status, the evidence for a mitigation, and an approver and an expiry date for an accepted risk.
 
 ## Standards
 
-- **MITRE ATLAS** (Adversarial Threat Landscape for Artificial-Intelligence Systems), distributed as YAML by the `atlas-data` repository; the format is the Pydantic model `atlas.schemas.AtlasExport`. ID formats: tactic `AML.TA####`, technique `AML.T####`, sub-technique `AML.T####.###`, mitigation `AML.M####`, case study `AML.CS####`. Since release 2026.05 the content version (the release tag) and the format version (`format-version`, semantic versioning, 6.0.0 at that release) are separate; release 2026.11 is in format 6.2.0. Relationships are a separate top-level section keyed by source id; each entry is a list of `{source, target, relationship-type}`. The types in 2026.11 are `achieves` (technique to tactic), `specializes` (sub-technique to parent), `mitigates` (mitigation to technique), `employs` (case study to technique), `sequences` (matrix to tactic), `uses`, `implements`, `attributed-to` and `reported-by`.
-  - The latest ATLAS data release read on 21 December 2026 is tag `v2026.11`, published 2026-11-27 (GitHub releases API). Its data file `ATLAS-2026.11.yaml` is 1,277,908 bytes with SHA-256 `e35c866d6a8758643a81c0bb78b83516d96d60eb4f0a7044379ea9e4d500d3ce`. The file was downloaded and parsed: `format-version` 6.2.0; collection `version` 2026.11; top-level keys `format-version`, `collection`, `matrix`, `tactics`, `techniques`, `mitigations`, `case-studies`, `entities`, `software`, `relationships`.
-  - The release carries one Attack Flow JSON file per case study, AML.CS0000 to AML.CS0084 (85 files).
-  - The `atlas-data` README gives the ID formats, the object types and their fields, and the distribution layout. The repository is licensed under Apache 2.0.
-- **OWASP Top 10 for LLM Applications 2025**: LLM01:2025 Prompt Injection, LLM02:2025 Sensitive Information Disclosure, LLM03:2025 Supply Chain, LLM04:2025 Data and Model Poisoning, LLM05:2025 Improper Output Handling, LLM06:2025 Excessive Agency, LLM07:2025 System Prompt Leakage, LLM08:2025 Vector and Embedding Weaknesses, LLM09:2025 Misinformation, LLM10:2025 Unbounded Consumption. Read on genai.owasp.org/llm-top-10/ on 21 December 2026. The site states that its content is CC BY-SA 4.0 unless otherwise specified.
-- **OWASP Top 10 for Agentic Applications**, published 9 December 2025 (read on the OWASP GenAI release post): ASI01 Agent Goal Hijack, ASI02 Tool Misuse, ASI03 Identity & Privilege Abuse, ASI04 Agentic Supply Chain Vulnerabilities, ASI05 Unexpected Code Execution, ASI06 Memory & Context Poisoning, ASI07 Insecure Inter-Agent Communication, ASI08 Cascading Failures, ASI09 Human-Agent Trust Exploitation, ASI10 Rogue Agents. The release post shows the ids as `ASI01` to `ASI10` without a year suffix; the plugin stores that form. The navigation label "Agentic Top 10 2026" has not been confirmed (open question Q1).
-- **NIST AI 100-2 E2025**, adversarial machine learning taxonomy. Used in version 1 only as optional free-text tags; the document has not been read (open question Q2).
-- Not used as a source of record: secondary articles that report counts of ATLAS techniques. They conflict, so the plugin stores only counts computed from an imported file.
+- **MITRE ATLAS** (Adversarial Threat Landscape for AI Systems), distributed as one YAML file per release by the `atlas-data` repository, under the Apache License 2.0.
+  - The content version (`collection.version`, form `YYYY.MM` or `YYYY.MM.N`) and the format version (`format-version`, semantic versioning) are separate since release 2026.05 with format 6.0.0. Releases are monthly.
+  - Release 2026.12 of 23 December 2026 is in format 6.2.0 and holds 17 tactics, 240 techniques (99 of them sub-techniques), 44 mitigations and 85 case studies.
+  - Identifiers: tactic `AML.TA####`, technique `AML.T####`, sub-technique `AML.T####.###`, mitigation `AML.M####`, case study `AML.CS####`.
+  - Top-level keys: `format-version`, `collection`, `matrix`, `tactics`, `techniques`, `mitigations`, `case-studies`, `entities`, `software`, `relationships`. The object sections are maps keyed by id.
+  - `relationships` is keyed by source id, then by relationship type; each entry holds at least `source`, `target` and `relationship-type`. The plugin reads five types: `sequences` (matrix to tactic, with `position`), `achieves` (technique to tactic), `specializes` (sub-technique to parent), `mitigates` (mitigation to technique) and `employs` (case study to technique).
+- **OWASP Top 10 for LLM Applications**, editions 2025 and 2026. The 2026 edition was published on 4 August 2026. It reuses the ids for other entries: LLM03 is Supply Chain in 2025 and Excessive Agency in 2026.
+
+  | Id | 2025 | 2026 |
+  | --- | --- | --- |
+  | LLM01 | Prompt Injection | Prompt Injection |
+  | LLM02 | Sensitive Information Disclosure | Sensitive Information Disclosure |
+  | LLM03 | Supply Chain | Excessive Agency |
+  | LLM04 | Data and Model Poisoning | Supply Chain |
+  | LLM05 | Improper Output Handling | Data and Model Poisoning |
+  | LLM06 | Excessive Agency | Unbounded Consumption |
+  | LLM07 | System Prompt Leakage | Misinformation |
+  | LLM08 | Vector and Embedding Weaknesses | Hidden Context Exposure |
+  | LLM09 | Misinformation | Vector and Embedding Weaknesses |
+  | LLM10 | Unbounded Consumption | Improper Output Handling |
+
+- **OWASP Top 10 for Agentic Applications for 2026**, published on 9 December 2025: ASI01 Agent Goal Hijack, ASI02 Tool Misuse, ASI03 Identity & Privilege Abuse, ASI04 Agentic Supply Chain Vulnerabilities, ASI05 Unexpected Code Execution, ASI06 Memory & Context Poisoning, ASI07 Insecure Inter-Agent Communication, ASI08 Cascading Failures, ASI09 Human-Agent Trust Exploitation, ASI10 Rogue Agents. These are the names in OWASP's release post; another OWASP file writes ASI02 as "Tool Misuse & Exploitation" and ASI05 with the suffix "(RCE)".
+- The OWASP GenAI site and the repository of the LLM list state the licence CC BY-SA 4.0.
 
 ## Data model
 
-All models extend `NetBoxModel`.
+The plugin has eight models. All extend `NetBoxModel`. "Text" without a length is unlimited; "string" is at most 255 characters.
+
+### Catalogue
+
+The catalogue is written by the importer only. Releases and entries have list and detail pages and are read-only in forms and in the API, except that a release can be deleted (rule 8). Text fields that the source leaves out are empty, and lists are empty lists.
 
 **ThreatFramework**: one row per catalogue family.
 
-- `name` (required, unique), `slug` (required, unique).
-- `kind`: required choice `atlas`, `owasp-llm`, `owasp-agentic`, `custom`.
-- `homepage_url`: optional URL.
+- `name`: string, required, unique. `slug`: required, unique.
+- `kind`: required; `atlas`, `owasp-llm`, `owasp-agentic` or `custom`. At most one framework of each kind except `custom`. It cannot change once the framework has a release.
+- `homepage_url`: URL, optional.
+
+The three non-custom frameworks are created when the plugin is installed, with the slugs `atlas`, `owasp-llm` and `owasp-agentic`. They cannot be deleted, and their slug and kind cannot be changed. A custom framework is created by a user and filled from a list file.
 
 **ThreatCatalogRelease**: one imported release of a framework.
 
-- `framework`: required FK to `ThreatFramework`, on delete PROTECT.
-- `release_tag`: required string. For ATLAS the GitHub tag, such as `v2026.11`; for OWASP lists a label such as `LLM-2025` or `Agentic-2025`.
-- `source_url` (optional URL), `published_at` (optional date), `file_sha256` (required string, 64 hex characters), `format_version` (optional string, as read from the file; empty for OWASP fixtures).
-- `imported_at` (date-time, set by the importer), `imported_by` (FK to the NetBox user, set by the importer, on delete SET_NULL).
-- `counts`: JSON, computed by the importer from the file (tactics, techniques, sub-techniques, mitigations, case studies); not editable.
-- `is_current`: boolean, default false; one current release per framework (conditional unique constraint).
-- `status`: required choice `imported`, `failed`, `superseded`.
-- `import_log`: text.
+- `framework`: FK to `ThreatFramework`, required, PROTECT.
+- `release_tag`: string. For ATLAS `v` plus the content version, such as `v2026.12`, which is also the tag of the GitHub release; for a list the edition, such as `2026`. Empty only on a failed import whose file did not yield it. Unique per framework among releases that did not fail.
+- `status`: `current`, `superseded` or `failed`. At most one `current` release per framework.
+- `published_at`: date, optional; for ATLAS the `modified-date` of the collection.
+- `source_url`: URL, optional. `licence`: string, optional.
+- `file_name`: string, required. `file_sha256`: 64 hexadecimal characters, required.
+- `format_version`: string; empty for a list file.
+- `counts`: JSON object, empty on a failed import, with the numbers of tactics, techniques, sub-techniques, mitigations and case studies, counted from the file.
+- `import_log`: text. `imported_at`: date and time, required. `imported_by`: FK to the NetBox user, optional, SET_NULL.
 
-**ThreatTactic**, **ThreatTechnique**, **ThreatMitigation**, **ThreatCaseStudy**: catalogue entries. All four share:
+**ThreatTactic**, **ThreatTechnique**, **ThreatMitigation** and **ThreatCaseStudy** share these fields:
 
-- `release`: required FK to `ThreatCatalogRelease`, on delete CASCADE (a release with assessments cannot be deleted, rule 11).
-- `external_id`: required string, the id as published (`AML.T0096`, `LLM01`, `ASI01`). Unique per release, not globally, because ids can be retired or renamed between releases. For OWASP LLM entries the year suffix (`:2025`) is kept in the release, not in the id, so that an entry can be matched across releases (rule 5).
-- `name` (required), `description` (optional text).
-- `raw`: JSON, the entry as read from the file, so fields the plugin does not model are kept.
-- Technique fields (ATLAS field names as in the 2026.11 file):
-  - `parent_technique`: FK to `ThreatTechnique`, optional; set from the `specializes` relationship.
-  - `tactics`: many-to-many to `ThreatTactic`; set from the `achieves` relationships.
-  - `platforms`: list of strings; values in 2026.11 are `Predictive AI`, `Generative AI`, `Agentic AI`, `Cyber`, `Hardware`.
-  - `maturity`: optional choice `Feasible`, `Demonstrated`, `Realized`.
-- Mitigation fields: `techniques` (many-to-many to `ThreatTechnique`, from `mitigates`), `categories` (list; values `Policy`, `Technical - AI`, `Technical - Cyber`), `lifecycle_phases` (list; file key `lifecycle-phases`).
-- Case-study fields: `techniques` (many-to-many, from `employs`), `case_type` (optional choice `Incident`, `Exercise`, `Research`; file key `type`), `attack_flow_url` (optional URL of the release's Attack Flow file).
-- The ATLAS file holds no per-entry web address. A link to the ATLAS website is built from a URL pattern in the plugin settings; the site's URL scheme for entries has not been read (open question Q3).
-- OWASP lists have no machine-readable file that was found. They are loaded from a fixture file shipped with the plugin (id and name only), entered by hand for each new list. Descriptions are not copied; the entry links to the OWASP page.
+- `release`: FK to `ThreatCatalogRelease`, required, CASCADE.
+- `external_id`: string, required, the id as published. Unique per release and model. The OWASP year is held by the release, not by the id; pages show `LLM03:2026`.
+- `name`: string, required. `description`: text, optional.
+- `raw`: JSON, the entry as read, so that fields the plugin does not model are kept.
 
-**ThreatRelationship**: one row per relationship entry of an ATLAS release (`release`, `relationship_type`, `source_id`, `target_id`, all required strings), kept so that later versions can follow links the plugin does not yet model.
+Further fields:
 
-**ExposureAssessment**: the core record.
+- `ThreatTactic`: `position`, integer, optional, from `sequences`.
+- `ThreatTechnique`:
+  - `parent`: FK to `ThreatTechnique`, optional, CASCADE, from `specializes`.
+  - `tactics`: many-to-many to `ThreatTactic`, from `achieves`.
+  - `platforms`: list of strings. Release 2026.12 uses `Predictive AI`, `Generative AI`, `Agentic AI`, `Cyber` and `Hardware`.
+  - `maturity`: string, optional. The release uses `Feasible`, `Demonstrated` and `Realized`.
+- `ThreatMitigation`: `techniques`, many-to-many from `mitigates`; `categories` and `lifecycle_phases`, lists of strings.
+- `ThreatCaseStudy`: `techniques`, many-to-many from `employs`, each technique once even when several steps use it; `case_type`, string, optional.
 
-- Target, as a generic relation: `target_type` (FK to `ContentType`, limited to `dcim.Device`, `virtualization.VirtualMachine`, `ipam.Service`, `ipam.Prefix`, `dcim.Site`), `target_id` (positive integer), `target` (`GenericForeignKey`). Both are empty only after the target was deleted (rule 12).
-- `target_label`: string, set from the target's display name on every save, so the row stays readable after the target is gone.
-- `technique`: required FK to `ThreatTechnique` (ATLAS, OWASP LLM or OWASP agentic entry), on delete PROTECT.
-- `release`: FK to `ThreatCatalogRelease`, set from `technique.release` on save; kept as its own column for filtering.
-- `status`: required choice `not_assessed` (default), `not_applicable`, `applicable`, `mitigated`, `accepted`.
-- `likelihood`, `impact`: optional choices `low`, `medium`, `high`, `critical`. The plugin's own scale; none of the sources defines one.
-- `rationale`: optional text.
-- `control_references`: optional list of strings (internal control ids).
-- `reviewer`: FK to `tenancy.Contact`, optional. `reviewed_at`: optional date.
-- `approver`: FK to `tenancy.Contact`, optional. `accepted_until`: optional date. Both required when status is `accepted` (rule 3).
-- `needs_rereview`: boolean, default false; set by the importer (rule 5) and on target deletion (rule 12); cleared by a user.
-- `tenant`: FK to `tenancy.Tenant`, optional. Copied from the target on save when the target model has a `tenant` field (in NetBox 4.7.6 `Device`, `VirtualMachine`, `Prefix` and `Site` have one; `Service` has not); editable otherwise.
+Platforms, maturity, categories, phases and case types are stored as published and not checked against a list, because a minor format version may add values. OWASP and custom entries are techniques without tactics, mitigations or case studies.
 
-**ExposureMitigation**: one row per mitigation applied to an assessment.
+ATLAS holds no web address per entry. The detail page links to `https://atlas.mitre.org/techniques/<id>`, with `tactics`, `mitigations` or `studies` for the other kinds, the pattern used by the repository's own STIX converter. The base address is a plugin setting. An OWASP entry links to the framework's `homepage_url`.
 
-- `assessment`: required FK to `ExposureAssessment`, on delete CASCADE. `mitigation`: required FK to `ThreatMitigation`, on delete PROTECT.
-- `evidence`: required text. `evidence_url`: optional URL.
+### Assessments
 
-**Infrastructure in scope** (computed, not stored): for an assessment, the infrastructure reached through the target. For a VM: its cluster, site and tenant, its services and IP addresses; for a device: its site, services and IP addresses; for a service: its parent device or VM; for a prefix: its site or scope and its IP addresses. The detail page lists them; reports aggregate them. The walk is one function per target model, so adapters for other plugins can be added later.
+**ExposureAssessment**: one technique on one target.
+
+- `target_type`, `target_id`, `target`: a generic relation to `dcim.Device`, `virtualization.VirtualMachine`, `ipam.Service`, `ipam.Prefix` or `dcim.Site`. Required; empty only after the target was deleted (rule 9).
+- `target_label`: string, read-only, the target's display name.
+- `technique`: FK to `ThreatTechnique`, required, PROTECT.
+- `release`: FK to `ThreatCatalogRelease`, PROTECT, read-only, always the technique's release; kept for filtering.
+- `status`: `not_assessed` (default), `not_applicable`, `applicable`, `mitigated` or `accepted`.
+- `likelihood`, `impact`: optional; `low`, `medium`, `high` or `critical`. This is the plugin's own scale; none of the sources defines one. No score is computed from them.
+- `rationale`: text, optional.
+- `reviewer`: FK to `tenancy.Contact`, optional, SET_NULL. `reviewed_at`: date, optional.
+- `approver`: FK to `tenancy.Contact`, optional, PROTECT. `accepted_until`: date, optional.
+- `needs_rereview`: boolean, default false. `rereview_note`: text, read-only, the reasons; a new reason is added to those already there. A user clears the flag, which empties the note.
+- `tenant`: FK to `tenancy.Tenant`, SET_NULL, read-only, copied from the target. A service has no tenant, so the tenant of its parent device or virtual machine is used; for a service on an FHRP group it is empty.
+
+One assessment per target and technique entry, so the same technique of two releases counts as two.
+
+**ExposureMitigation**: one measure applied to an assessment.
+
+- `assessment`: FK to `ExposureAssessment`, required, CASCADE.
+- `mitigation`: FK to `ThreatMitigation`, optional, PROTECT.
+- `control_reference`: string, optional, the organisation's own control id or name.
+- `evidence`: text, required. `evidence_url`: URL, optional.
+
+At least one of `mitigation` and `control_reference` is set. The second exists because the OWASP lists carry no mitigation entries. A mitigation occurs once per assessment.
 
 ## Rules enforced on save
 
-1. An assessment's `release` equals its technique's release. It is set from the technique; a request that sends a different release is refused.
-2. `status = mitigated` can be set only on an assessment that already has at least one `ExposureMitigation`. Each `ExposureMitigation` names a mitigation of the assessment's release and has non-empty `evidence`.
-3. `status = accepted` needs an `approver` and an `accepted_until` date after today. The date check runs when the status changes to `accepted` or when `accepted_until` changes; other edits of an accepted row whose date has passed are allowed. Such a row is shown as expired and counted by a report; it is not changed silently.
-4. `status = not_applicable` needs a `rationale` of at least 20 characters after trimming spaces.
-5. **Release import.** Importing a release creates a new `ThreatCatalogRelease` and its entries; it never edits rows of an older release. For each assessment on the framework's previous current release, the importer looks for an entry with the same `external_id` in the new release. When there is none, the name differs, or (for ATLAS) the set of tactics differs, the assessment is flagged `needs_rereview` and the difference is written to the import log. Assessments are not moved to the new release; a user re-creates them. Example: AML.T0019 and AML.T0058 are absent from the 2026.11 file, and AML.T0115 is present as "Publish Poisoned AI Artifacts"; assessments of the two absent ids would be flagged. Whether they were merged into AML.T0115 is unknown, because no release before 2026.11 has been read (open question Q4).
-6. An import is one transaction. A file is refused, the release is kept with `status = failed` and the log names the cause, when: `format-version` is missing or its major version is not 6; `collection`, `tactics`, `techniques` or `relationships` is missing; an id does not match the pattern of its kind; or a relationship names an id that is not in the file.
-7. `file_sha256` is unique per framework; importing the same file twice is refused as "already imported".
-8. External ids match the pattern of their framework and kind: ATLAS tactic `^AML\.TA\d{4}$`, technique `^AML\.T\d{4}(\.\d{3})?$`, mitigation `^AML\.M\d{4}$`, case study `^AML\.CS\d{4}$`; OWASP LLM `^LLM\d{2}$`; OWASP agentic `^ASI\d{2}$`. Entries of a `custom` framework are not pattern-checked.
-9. A technique's `parent_technique` belongs to the same release, has no parent itself, and its id is the prefix of the child's id (`AML.T0000` for `AML.T0000.000`).
-10. One assessment per (`target_type`, `target_id`, `technique`), as a unique constraint. Because `release` follows the technique, this also makes it unique per release.
-11. A release that has assessments cannot be deleted (the technique foreign key is PROTECT); a release is retired by `status = superseded`.
-12. Not a save rule, but part of the design: when a target object is deleted, a `post_delete` handler for the five target models empties `target_type` and `target_id` of its assessments, keeps `target_label` and sets `needs_rereview`. Django generic relations do not do this by themselves.
+Rules 1 to 7 sit in the models' `clean()`, so the UI form, CSV import and the REST API refuse the same input. Rules 8 and 9 are enforced on deletion and by signal receivers.
 
-Rules 1 to 4, 8 to 10 are in each model's `clean()`, so the UI form, the REST API and the CSV import give the same errors. Rules 5 to 7 are in the importer. Deleting the last `ExposureMitigation` of a mitigated assessment is not blocked; the report "mitigated without evidence" lists such rows.
+1. **Current release.** A new assessment names a technique of its framework's current release, and so does an assessment whose technique is changed. An assessment that keeps its technique stays editable after its release was superseded.
+2. **Same release.** A mitigation of an assessment belongs to the release of the assessment's technique. It need not be one that ATLAS links to the technique. An ordinary edit that would leave the assessment with a mitigation of another release is refused; the action "move to current release" changes both together.
+3. **Mitigated needs evidence.** The status can change to `mitigated` only when the assessment has at least one `ExposureMitigation`. An assessment is therefore created with another status first. Evidence contains more than spaces.
+4. **Accepted needs a person and a date.** Status `accepted` needs an `approver` and an `accepted_until`. The date lies after today when the status changes to `accepted` or the date changes; other edits of an accepted row whose date has passed are allowed.
+5. **Not applicable needs a reason.** Status `not_applicable` needs a `rationale` of at least 20 characters, not counting spaces at either end.
+6. **Target.** The target exists and is of one of the five types. An assessment whose target was deleted can be edited without one, or be given a new target.
+7. **Copied fields.** `release`, `target_label` and `tenant` are set on save. Once the target was deleted, a save leaves `target_label` and `tenant` as they are. A different value in a request is ignored, as for any read-only field.
+8. **Deletion of catalogue rows.** A release with assessments cannot be deleted, because `technique`, `release` and `mitigation` are PROTECT keys, which Django checks before any signal is sent. When the current release of a framework is deleted, a `post_delete` receiver makes the newest remaining release that did not fail `current`. Without one the next successful import does. The deletion of one of the three installed frameworks is refused by a `pre_delete` receiver that raises `AbortRequest`; it looks only at the `kind` of the framework itself.
+9. **Later changes of the target.**
+   - When a target is deleted, its assessments keep `target_label`, `tenant` and all other values, lose the target and are flagged `needs_rereview` with the note "target deleted". Generic relations do not do this by themselves, so the plugin has a `post_delete` receiver for the five models.
+   - When a target is saved, a `post_save` receiver computes `target_label` and `tenant` of its assessments again and writes them if they differ. For a service this covers a change of its parent. When a device or virtual machine is saved, the same is done for the assessments of its services.
+
+Two conditions are reported and not refused:
+
+- A mitigated assessment whose last `ExposureMitigation` was deleted appears in the report "mitigated without evidence".
+- An accepted assessment whose date has passed is shown as expired. Its status does not change by itself.
+
+## Release import
+
+An import takes one file and runs as a NetBox background job. It needs the permission to add a `ThreatCatalogRelease`. There are three ways to start it, each also as a REST action:
+
+- **Download an ATLAS release.** The user gives the tag. The job fetches `https://github.com/mitre-atlas/atlas-data/releases/download/<tag>/ATLAS-<version>.yaml` through NetBox's configured proxies. The pattern is a plugin setting. Releases before 2026.05 have no such file; the repository keeps them converted to format 6 under `dist/v6/`, from where they can be uploaded.
+- **Upload a file**, an ATLAS file or a list file, for sites without internet access.
+- **Load a shipped list.** The plugin ships list files for the LLM editions 2025 and 2026 and for the agentic list 2026.
+
+A management command `import_threat_release` offers the same three choices and takes `--user`, to whom the changes are attributed. The job and the command run inside NetBox's event tracking with the acting user, so that the change log and event rules see the changes to releases and assessments. Catalogue entries are written in bulk without change-log rows. Nothing is fetched on installation or on a schedule.
+
+A **list file** is a YAML file with these keys:
+
+- `framework`: the slug of a framework that is not of kind `atlas`;
+- `release`: the edition; `published`: a date; both required;
+- `source-url`, `licence`: optional;
+- `entries`: a list of `id`, `name` and an optional `description`.
+
+The shipped files contain ids and names only and state source and licence.
+
+The import works in this order:
+
+1. The file is read with a safe YAML loader. A file with the top-level key `format-version` or `collection` is an ATLAS file, one with `framework` a list file. When the download fails, the file is not readable YAML, it has none of these keys, or a list file names an unknown slug or that of the ATLAS framework, the job fails with the reason and no release is created. The same holds for a file above the size limit (plugin setting, default 10 MB; the ATLAS file of 2026.12 has 1.3 MB); an upload of that size is refused before a job is started.
+2. A file whose digest or release tag already exists in the framework, on a release that did not fail, is refused as "already imported", and no further release is created. A failed import can be repeated. Every refusal in steps 3 and 4 and every error in step 5 keeps a release with status `failed` and the reason in `import_log`.
+3. An ATLAS file is refused when:
+   - `format-version` is missing or its major version is not 6;
+   - `collection`, `matrix`, `tactics`, `techniques`, `mitigations`, `case-studies` or `relationships` is missing;
+   - for a download, `v` followed by `collection.version` differs from the tag that was asked for;
+   - an id in one of the four imported sections does not match its pattern;
+   - a relationship of one of the five types names an id that is not in the file;
+   - a sub-technique has no parent, has a parent that is itself a sub-technique, or has a parent whose id is not the beginning of its own.
+
+   Entities, software, the other relationship types and unknown keys are not imported; the log states how many there were.
+4. A list file is refused when a required key is missing, an id or a name occurs twice, or an id does not match `^LLM\d{2}$` for kind `owasp-llm` or `^ASI\d{2}$` for kind `owasp-agentic`. Ids of a custom framework are not checked against a pattern.
+5. All entries are written in one transaction. On an error none of them remains.
+6. The new release becomes `current` and the former one `superseded`, unless the new one is older. ATLAS versions are compared as numbers, lists by their publication date. An older release is stored as `superseded` and step 7 does not run.
+7. Every assessment of the framework whose technique belongs to another release is compared with the new release. It is flagged `needs_rereview`, with the difference in its note, when its technique has no counterpart in the new release, has another name, or, for ATLAS, achieves another set of tactic ids.
+
+The **counterpart** of a technique is the entry with the same id for ATLAS and custom frameworks, and the entry with the same name for the OWASP lists, whose ids are renumbered between editions. By this rule "Excessive Agency" is followed from LLM06 of 2025 to LLM03 of 2026, while "System Prompt Leakage" has no counterpart and is flagged. A changed description is not detected.
+
+ATLAS sometimes moves a technique to a new id. "Publish Poisoned Datasets" (AML.T0019) and "Publish Poisoned Models" (AML.T0058) became AML.T0115.000 and AML.T0115.001 in release 2026.07. The repository's changelog says so in prose, but the data file does not, so the plugin flags such an assessment and leaves the choice of the new technique to a person.
 
 ## UI, API and integrations
 
-- **Catalogue pages:** list and detail for tactics, techniques (with sub-techniques and mitigations), mitigations and case studies, filtered by release and framework.
-- **Matrix view:** ATLAS techniques grouped by tactic, in the order of the matrix's `sequences` relationships, with a colour per assessment status for a chosen target or tenant.
-- **Target tab:** an "AI threats" tab on `dcim.Device`, `virtualization.VirtualMachine`, `ipam.Service`, `ipam.Prefix` and `dcim.Site` (registered views, the documented plugin pattern). The site tab also lists assessments of devices, VMs and prefixes at that site.
-- **Reports:** techniques applicable and not mitigated; accepted risks expiring in the next 30 days or already expired; assessments needing re-review; mitigated without evidence.
-- **Import:** a management command and a UI action "import release". The operator gives the release tag; the importer downloads the YAML from a URL pattern in the plugin settings, or the operator uploads the file (for sites without internet access). Nothing is fetched on install.
-- **REST and GraphQL:** all models, filters by release, framework, tactic, platform, status, target type, tenant, expiry.
-- **Events:** standard NetBox event rules on assessment changes, including `needs_rereview` becoming true.
-
-## First version and later
-
-**First version:** catalogue models, the ATLAS importer and the OWASP fixture import, `ExposureAssessment` and `ExposureMitigation` with the five core targets, rules 1 to 12, the target tabs, the four reports, the matrix view.
-
-**Later:** targets from other AI plugins (OPL-08 (`netbox-ai-register`), OPL-11 (`netbox-mcp-inventory`), OPL-12 (`netbox-a2a-registry`)) with infrastructure adapters; NIST AI 100-2 classes; bulk assessment ("assess all targets of a tenant against these techniques"); scheduled expiry notifications; export of an assessment snapshot for auditors; a diff view between two releases.
-
-## Riskiest part
-
-The importer and its re-review diff are the riskiest part.
+- **Standard views:** list, detail, add, edit, CSV import, bulk edit and bulk delete for `ThreatFramework`, `ExposureAssessment` and `ExposureMitigation`; list and detail for the catalogue models. REST and GraphQL for all eight. In a CSV file an assessment names its technique by framework slug and external id, looked up in the current release; when a row updates an existing assessment, in that assessment's own release. A mitigation is named by its external id in the release of the assessment. NetBox's own CSV export of the assessment list serves as the snapshot for an auditor.
+- **Filters:** framework, release, tactic, platform, status, target type, target, site, tenant, reviewer, `needs_rereview`, `accepted_until`, `expired` (accepted, and `accepted_until` lies before today), `has_mitigation` (whether an `ExposureMitigation` exists) and `expires_within` (a number of days from today; finds accepted assessments whose `accepted_until` is not after that day, expired ones included).
+- **Assess action:** creates assessments with status `not_assessed` for a set of techniques and a set of targets of one type. The targets are picked by hand or by tenant or site. A pair that already exists is skipped, and so is one whose target has an assessment of an older release with this technique as its counterpart; that one is to be moved instead. The answer lists what was created and skipped. More than 5000 pairs in one call are refused.
+- **Move to current release:** takes a selection of assessments. Each one that is not flagged gets the counterpart of its technique, and each named mitigation the entry with the same id in the current release. One that is flagged, lacks a counterpart for the technique or a mitigation, or would duplicate an existing assessment is left unchanged and listed with the reason. The answer also names the mitigations that have another name in the current release. For a single assessment the user can choose a technique of the same framework's current release and mitigations of that release instead, which also works for a flagged one and clears the flag. The action writes an assessment and its rows in one transaction and checks rules 1 and 2 on the result. No import and no job moves an assessment.
+- **Matrix view:** the ATLAS techniques of the current release under their tactics, in the order of `position`, with sub-techniques below their parent. The user chooses a target or a tenant, and each technique is coloured by its status there. When a tenant has several assessments of a technique, the first of this order counts: applicable, accepted and expired, not assessed, accepted, mitigated, not applicable. Assessments of older releases are not shown; the page states their number.
+- **Release comparison:** a page for two releases of one framework that lists entries added, without counterpart, renamed, and with other tactics.
+- **Target tab:** an "AI threats" tab on the five target models. The site tab also lists the assessments of devices, virtual machines and prefixes at the site, and of the services on those devices and virtual machines.
+- **Infrastructure in scope:** a panel on the assessment, computed when shown. It lists each group with its number and a link to the filtered NetBox list:
+  - device: its site, services and IP addresses;
+  - virtual machine: its cluster, site, services and IP addresses;
+  - service: its parent and its IP addresses;
+  - prefix: its scope and the IP addresses inside it;
+  - site: its devices, virtual machines and prefixes.
+- **Reports:** four menu links to the assessment list with fixed filters:
+  - applicable and not mitigated: `status=applicable`;
+  - accepted and expired, or expiring within 30 days: `status=accepted`, `expires_within=30`;
+  - needing re-review: `needs_rereview=true`;
+  - mitigated without evidence: `status=mitigated`, `has_mitigation=false`.
+- **Events:** NetBox event rules work on assessments, including the updates made by an import or by the deletion of a target.
+- **Attribution:** the detail page of a release shows its source and licence, and the plugin's documentation names MITRE ATLAS and the OWASP lists with their links and licences.
 
 ## Design risks
 
-- **Format drift.** Format 6.2.0 was read for release 2026.11. A minor format change may add fields (kept in `raw`); a new major format is refused (rule 6) until the importer is updated. The README says `dist/v6/` keeps older releases migrated to format 6, so the importer can read earlier releases in the same format.
-- **Ids change.** The plugin stores the release with every assessment and flags changes, but cannot decide whether a removed id means "same risk, new name". A human review step is the design; there is no automatic carry-over.
-- **Counts.** Secondary sources give conflicting counts. The plugin shows only counts from its own import. For a test, the 2026.11 file gives 16 tactics, 235 techniques (98 of them sub-techniques), 44 mitigations and 85 case studies.
-- **OWASP data.** No machine-readable OWASP file was found, so the OWASP lists are a hand-maintained fixture. Whether a 2026 LLM list exists, and a report that "Excessive Agency" rose in it, rest on one secondary source (open question Q5). OWASP site content is CC BY-SA 4.0 unless otherwise specified; the plugin stores ids and names only and links to OWASP for text. Whether storing names alone needs attribution in the plugin's documentation is open (open question Q6).
-- **ATLAS licence.** The `atlas-data` repository carries an Apache 2.0 licence. Whether it covers the content of the ATLAS website as well as the repository is open (open question Q7).
-- **Subjectivity.** `likelihood` and `impact` are the operator's judgement. The plugin does not compute a risk score; a score would suggest precision that no source gives.
-- **Target depth.** With only core targets, the map covers where AI workloads run, not which AI system they are. The value grows when the other AI plugins exist; until then `target_label` and the tenant carry the context.
-- **Coverage claim.** "No NetBox plugin covers ATLAS" rests on one GitHub search (29 hits, 15 viewed, none about ATLAS); ATLAS's own tools and GRC products have not been compared (open question Q8).
-- **ISO/IEC 27090** (security threats to AI systems) is not a source here, because its publication as of 21 December 2026 is not confirmed (open question Q9).
+- **Format drift.** A new major format version is refused until the importer is updated. New fields of a minor version are kept in `raw`.
+- **Monthly releases.** Each of the last three ATLAS releases removed and renamed techniques: between 2026.11 and 2026.12 one id disappeared and seven techniques were renamed. Somebody has to work through the flagged assessments, or stay on a release on purpose.
+- **Counterpart by name.** An OWASP entry that keeps its name may still have changed in scope. The plugin does not see this.
+- **Licences.** The plugin copies nothing from the ATLAS website, only from the repository, and only ids and names from OWASP. Attribution is given in any case; what a licence requires of an operator who republishes the data is the operator's decision.
+- **Target depth.** The targets are core objects, so the map shows where AI workloads run and not which AI system they are. Records of other AI plugins are not targets, because those plugins do not exist yet.
+- **NIST AI 100-2 E2025** is not shipped as a catalogue: its publication page offers a PDF and no machine-readable list. An operator can enter its classes as a custom framework.
+- **ISO/IEC 27090:2026**, on security threats to AI systems, was published on 14 October 2026 and is sold, not freely readable. It is not used here.
+- **No expiry message.** An accepted risk that expires changes nothing in the database, so no event is sent. The report shows it, and an external scheduler can read the same filter through the API.
+- **Overlap.** No NetBox plugin for ATLAS was found in a GitHub search. Governance products and ATLAS's own tools may cover part of the purpose.
 
 ## Sources
 
-- ATLAS data latest release (API): <https://api.github.com/repos/mitre-atlas/atlas-data/releases/latest>
-- ATLAS data file 2026.11: <https://github.com/mitre-atlas/atlas-data/releases/download/v2026.11/ATLAS-2026.11.yaml>
-- ATLAS data repository and README: <https://github.com/mitre-atlas/atlas-data>
+Read on 21 December 2026:
+
+- ATLAS data release 2026.11 and the README of the repository: <https://github.com/mitre-atlas/atlas-data>
 - OWASP Top 10 for LLM Applications 2025: <https://genai.owasp.org/llm-top-10/>
-- OWASP Top 10 for Agentic Applications release post: <https://genai.owasp.org/2025-12-09/owasp-top-10-for-agentic-applications-the-benchmark-for-agentic-security-in-the-age-of-autonomous-ai/>
-- NIST AI 100-2 E2025 (not read): <https://csrc.nist.gov/pubs/ai/100/2/e2025/final>
-- NetBox 4.7.6 code, read on 21 December 2026.
+- OWASP release post for the agentic list: <https://genai.owasp.org/2025-12-09/owasp-top-10-for-agentic-applications-the-benchmark-for-agentic-security-in-the-age-of-autonomous-ai/>
+- NetBox 4.7.6 source code.
 
-## Open questions
+Read on 25 December 2026:
 
-Q1. Is the navigation label "Agentic Top 10 2026" the current name of the OWASP agentic list? The release post of 9 December 2025 shows the ids `ASI01` to `ASI10`, which the plugin stores; the label has not been confirmed. Reading the OWASP navigation and the list page would settle it.
-
-Q2. What are the class names of the NIST AI 100-2 E2025 taxonomy? The document has not been read, so the optional free-text tags of version 1 and the later NIST classes have no confirmed names. Reading the document would settle it.
-
-Q3. What is the URL scheme of the ATLAS website for tactics, techniques, mitigations and case studies? The data file holds no per-entry address, and the link is built from a URL pattern in the plugin settings. Reading the site's entry URLs would settle the default pattern.
-
-Q4. Were AML.T0019 and AML.T0058 merged into AML.T0115 ("Publish Poisoned AI Artifacts")? They are absent from release 2026.11 and AML.T0115 is present; no earlier release has been read. Reading earlier releases (kept migrated under `dist/v6/` for the format) would settle whether the re-review flag of rule 5 needs a mapping hint.
-
-Q5. Does a 2026 OWASP Top 10 for LLM Applications exist, and did "Excessive Agency" rise in it? This rests on one secondary source. The OWASP site would settle it, and decides whether a second LLM fixture is needed.
-
-Q6. Does storing OWASP ids and names alone, under CC BY-SA 4.0, need attribution in the plugin's documentation? Legal advice is needed.
-
-Q7. Does the Apache 2.0 licence of the `atlas-data` repository also cover the content of the ATLAS website? Legal advice, or a statement from the ATLAS maintainers, is needed before website content is quoted by the plugin.
-
-Q8. Do ATLAS's own tools or GRC products already offer the mapping of techniques to concrete infrastructure objects? Only one GitHub search has been made. A comparison of those tools would settle the coverage claim.
-
-Q9. Has ISO/IEC 27090 (security threats to AI systems) been published? It is not used as a source until its publication is confirmed on the standards body's catalogue.
+- `atlas-data`: README, licence, changelog (extracts), release list, `atlas/schemas.py` (in part), `atlas/enums.py`, the link pattern in `tools/atlas_to_stix.py`, and the data files 2026.05, 2026.09, 2026.10, 2026.11 and 2026.12 in format 6.
+- The README of the OWASP LLM list with the 2026 edition: <https://github.com/GenAI-Security-Project/GenAI-LLM-Top10>, and its file `2026/final/mappings/asi-2026.json`.
+- The OWASP pages above again, and the resource page of the agentic list: <https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/>
+- The publication page of NIST AI 100-2 E2025, not the document: <https://csrc.nist.gov/pubs/ai/100/2/e2025/final>
+- The catalogue entry of ISO/IEC 27090:2026, not the standard: <https://webstore.iec.ch/en/publication/117332>

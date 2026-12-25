@@ -6,223 +6,322 @@
 
 ## Problem
 
-An **ML-BOM** (machine-learning bill of materials) is a structured list of a model, the datasets used with it, its licences, digests and lineage. Security and legal teams are asked supply-chain questions about models: where did these weights come from, which base model was fine-tuned, which dataset was used, is the licence one the organisation allows, and which production host runs this exact file. Models and datasets live in registries and file stores that NetBox does not know; the hosts that run them are in NetBox. The plugin keeps the model record in standard-aligned fields, ties it to the hosts, storage services and tenants it is used on, checks completeness so an export is valid, and exports a CycloneDX document.
+An **ML-BOM** (machine-learning bill of materials) is a structured list of a model, the datasets used with it, its licences, digests and lineage. Security and legal teams are asked supply-chain questions about models: where did these weights come from, which base model was fine-tuned, which dataset was used, is the licence one the organisation allows, and which production host runs this exact file. Models and datasets live in registries and file stores that NetBox does not know; the hosts that run them are in NetBox. The plugin keeps the model record in standard-aligned fields, ties it to the hosts, storage services and tenants it is used on, checks it for completeness, and reads and writes CycloneDX and SPDX documents.
 
 **Scope statement.** The plugin stores records about machine-learning models and datasets and checks them for completeness. It does not scan model files, compute or verify digests or signatures, or judge whether a licence permits a use, and it gives no legal advice. Its licence check compares the licence class the operator recorded with the classes the operator allowed.
 
 ## Standards
 
-- **CycloneDX 1.7** (released 21 October 2025 per the CycloneDX overview page; also published as ECMA-424, a publication not confirmed at ecma-international.org, open question Q1). Read in the 1.7 schema file (`bom-1.7.schema.json` on the `master` branch of the CycloneDX specification repository, of which the first 200,000 of 315,716 characters were read; whether it equals the released 1.7 schema is open question Q2):
-  - component `type` values: `application`, `framework`, `library`, `container`, `platform`, `operating-system`, `device`, `device-driver`, `firmware`, `file`, `machine-learning-model`, `data`, `cryptographic-asset`;
-  - component `supplier` and `manufacturer` (organisational entities), `publisher` (string), `authors` (array of organisational contacts), `hashes`, `externalReferences`, `pedigree` (with `ancestors`, an array of components), and `data` (an array of `componentData`, to be given for `data` components only);
-  - `modelCard`: `bom-ref`, `modelParameters`, `quantitativeAnalysis`, `considerations`, `properties`;
-  - `modelParameters`: `approach` (an object whose `type` is one of `supervised`, `unsupervised`, `reinforcement-learning`, `semi-supervised`, `self-supervised`), `task`, `architectureFamily`, `modelArchitecture`, `datasets`, `inputs`, `outputs` (each input or output item has one property, `format`);
-  - `modelParameters.datasets` items: either an inline `componentData` object or an object with only a `ref` to another element;
-  - `componentData`: `type` is required, one of `source-code`, `configuration`, `dataset`, `definition`, `other`; `sensitiveData` is an array of strings; `governance` holds `custodians`, `stewards` and `owners`;
-  - hash algorithms: `MD5`, `SHA-1`, `SHA-256`, `SHA-384`, `SHA-512`, `SHA3-256`, `SHA3-384`, `SHA3-512`, `BLAKE2b-256`, `BLAKE2b-384`, `BLAKE2b-512`, `BLAKE3`, `Streebog-256`, `Streebog-512`;
-  - external reference type `model-card` exists.
-- **SPDX 3.0.1**, AI and Dataset profiles.
-  - `AIPackage` (subclass chain `Package` → `SoftwareArtifact` → `Artifact` → `Element`). Properties with minimum count 1: `creationInfo`, `downloadLocation`, `name`, `packageVersion`, `primaryPurpose`, `releaseTime`, `spdxId`, `suppliedBy`. All others are optional, among them `builtTime` and `originatedBy`, and the AI properties `autonomyType`, `domain`, `energyConsumption` (a structured class, not a string), `hyperparameter`, `informationAboutApplication`, `informationAboutTraining`, `limitation` (at most one string), `metric`, `metricDecisionThreshold` (both dictionary entries), `modelDataPreprocessing`, `modelExplainability`, `safetyRiskAssessment`, `standardCompliance`, `typeOfModel`, `useSensitivePersonalInformation`.
-  - AI profile conformance: every AI package has exactly one relationship of type `hasConcludedLicense` and exactly one of type `hasDeclaredLicense`.
-  - Vocabularies: `PresenceType` = `yes`, `no`, `noAssertion`; `SafetyRiskAssessmentType` = `serious`, `high`, `medium`, `low`; `DatasetType` = `audio`, `categorical`, `graph`, `image`, `noAssertion`, `numeric`, `other`, `sensor`, `structured`, `syntactic`, `text`, `timeseries`, `timestamp`, `video`; `SoftwarePurpose` has 29 values, including `model` and `data`.
-  - Relationship types used: `trainedOn`, `testedOn`, `descendantOf`, `hasConcludedLicense`, `hasDeclaredLicense`.
-  - `DatasetPackage` mandatory properties: `builtTime`, `creationInfo`, `datasetType` (one or more), `downloadLocation`, `name`, `originatedBy`, `primaryPurpose`, `releaseTime`, `spdxId`. The `DatasetPackage` page has been read once and not read again, so this list is unconfirmed (open question Q3).
-- **EU AI Act** (Regulation (EU) 2024/1689), context only, no rule rests on it: Annex IV 2(a) (use of pre-trained systems or tools from third parties) and 2(d) (datasheets describing training data and their provenance); Art. 53(1)(a)–(d) for providers of general-purpose AI models and the Art. 53(2) exemption for free and open-source models (artificialintelligenceact.eu pages). No source read says that a CycloneDX or SPDX file meets any of these duties (open question Q4).
-- **OWASP Top 10 for LLM Applications 2025**, LLM03:2025 Supply Chain (genai.owasp.org); used as a label in reports only.
-- **Package URL (purl)**: stored as an identifier; the purl specification has not been read, so no purl type is validated (open question Q5).
+- **CycloneDX 1.7**, released on 21 October 2025 and published as ECMA-424, 2nd edition, December 2025. The plugin bundles the schema files of the maintenance release 1.7.2 (`bom-1.7.schema.json` and the three files it refers to: `spdx.schema.json`, `cryptography-defs.schema.json`, `jsf-0.82.schema.json`). Against the first 1.7 release, 1.7.2 changes only descriptions and comments in `bom-1.7.schema.json`. The plugin also bundles the 1.6 schema, for import. Parts used:
+  - a component of type `machine-learning-model` with its `modelCard`, and a component of type `data` with its `data` array, which is meant for `data` components only;
+  - `hash`: an object with the two required properties `alg` and `content`;
+  - `licenses`: each entry may carry `acknowledgement`, which is `declared` or `concluded`;
+  - `pedigree.ancestors`: an array of whole components, not of references.
+- **SPDX 3.0.1**, AI and Dataset profiles, in the JSON-LD form described by the published JSON schema (`spdx-json-schema.json` for 3.0.1), which the plugin bundles.
+  - `AIPackage` needs `creationInfo`, `downloadLocation`, `name`, `packageVersion`, `primaryPurpose`, `releaseTime`, `spdxId` and `suppliedBy`.
+  - `DatasetPackage` needs `builtTime`, `creationInfo`, `datasetType` (one or more), `downloadLocation`, `name`, `originatedBy` (exactly one), `primaryPurpose`, `releaseTime` and `spdxId`.
+  - Both profiles ask for exactly one `hasConcludedLicense` and exactly one `hasDeclaredLicense` relationship per package. The published JSON schema does not check these rules, nor most of the mandatory properties, so the plugin checks them itself.
+- **Package URL** (ECMA-427), clause 5.6: the rules for each component of a purl.
+- **SPDX License List** 3.29.0: the ids in the `spdx.schema.json` of CycloneDX 1.7.2, and `exceptions.json` of the same list release, which names the licence exceptions. The plugin bundles both.
+- **EU AI Act** (Regulation (EU) 2024/1689), context only, no rule rests on it: Annex IV 2(a) (use of pre-trained systems or tools from third parties) and 2(d) (datasheets describing training data and their provenance), and Art. 53 for providers of general-purpose AI models.
+- **OWASP Top 10 for LLM Applications 2025**, LLM03:2025 Supply Chain; used as a label in reports only.
 
 ## Data model
 
-All models extend `NetBoxModel`. `ModelArtifact` and `Dataset` also take `netbox.models.features.ContactsMixin` (documented for plugins in the NetBox 4.7.6 plugin documentation; it adds the Contacts tab and lets `tenancy.ContactAssignment` rows point at the object). Owners and custodians are therefore `tenancy.Contact` rows assigned with a `tenancy.ContactRole` (role names are plugin settings, default `owner` and `custodian`), not plugin fields. Generic relations use a `ContentType` FK plus an object id, as NetBox core does.
+The plugin has twelve models, and one link table that has no pages of its own. All extend `NetBoxModel`. `ModelArtifact` and `Dataset` also take `netbox.models.features.ContactsMixin`, so owners and custodians are `tenancy.Contact` rows assigned with a `tenancy.ContactRole`, not plugin fields. The slugs of the two roles are plugin settings (`owner_role`, default `owner`; `custodian_role`, default `custodian`). A generic relation is a `ContentType` foreign key plus an object id, as in NetBox core.
 
-**ModelArtifact**: one model at one version; one CycloneDX component of type `machine-learning-model`; one SPDX `AIPackage`.
+A field is optional and empty by default unless it is marked required or has a default. "List of text" is a JSON array of strings; an empty list is the default.
 
-- `name` (required), `slug` (required), `version` (required text; CycloneDX `version`, SPDX `packageVersion`); unique together (`slug`, `version`).
-- `supplier_tenant`: optional FK to `tenancy.Tenant`; `supplier_name`: optional text (CycloneDX `supplier.name`, SPDX `suppliedBy`).
-- `originator`: optional text (SPDX `originatedBy`; not exported to CycloneDX in the first version).
-- `package_url` (optional text), `download_location` (optional URL; SPDX `downloadLocation`), `homepage` (optional URL).
-- `release_time` (optional datetime; SPDX `releaseTime`), `built_time` (optional datetime; SPDX `builtTime`).
-- `primary_purpose`: choice of the 29 SPDX `SoftwarePurpose` values; required, default `model`.
-- `model_format`: choice `safetensors`, `gguf`, `onnx`, `pytorch_pickle`, `tensorflow_savedmodel`, `other`; optional. The plugin's own list. Pickle-based formats show a notice that loading them can execute code; this is a security note, not a standard field.
-- `quantization`: optional free text; no naming standard was found.
-- `parameter_count`: optional positive big integer.
-- `declared_license`, `concluded_license`: each an optional FK to `ModelLicense`, `PROTECT`.
-- `status`: choice `draft`, `approved`, `restricted`, `deprecated`, `withdrawn`; required, default `draft`.
-- `properties_unmapped`: JSON, default empty; holds fields of an imported document the plugin does not map (later import).
-- **Model card fields**, all optional:
-  - `approach`: choice `supervised`, `unsupervised`, `reinforcement-learning`, `semi-supervised`, `self-supervised` (CycloneDX `approach.type`; values stored exactly as the schema spells them).
-  - `task`, `architecture_family`, `model_architecture`: text (CycloneDX `task`, `architectureFamily`, `modelArchitecture`).
-  - `input_formats`, `output_formats`: lists of text (CycloneDX `inputs[].format`, `outputs[].format`).
-  - `type_of_model`, `domain`, `standard_compliance`: lists of text (SPDX `typeOfModel`, `domain`, `standardCompliance`).
-  - `autonomy_type`, `use_sensitive_personal_information`: choice `yes`, `no`, `noAssertion` (SPDX `PresenceType`).
-  - `safety_risk_assessment`: choice `serious`, `high`, `medium`, `low` (SPDX `SafetyRiskAssessmentType`).
-  - `limitation`, `information_about_training`, `information_about_application`: text (SPDX properties of those names). `model_explainability`, `model_data_preprocessing`: lists of text.
-  - `hyperparameters`: JSON object of name to value (SPDX `hyperparameter`, dictionary entries).
-  - `model_card_url`: URL, exported as a CycloneDX external reference of type `model-card`.
+### Models
 
-**ModelMetric**: one performance figure of a model.
+**ModelArtifact**: one model at one version. It is one CycloneDX component of type `machine-learning-model` and one SPDX `AIPackage`.
 
-- `artifact`: FK, required. `name`: text, required. `value`: text, required. `decision_threshold`: optional text. Unique together (`artifact`, `name`). Exported as SPDX `metric` and, where a threshold is set, `metricDecisionThreshold` entries keyed by the same name; CycloneDX `quantitativeAnalysis.performanceMetrics` (`type`, `value`).
+- `name` (text, required), `slug` (required), `version` (text, required). Unique together: `slug`, `version`.
+- `description`: text.
+- `status`: `draft`, `approved`, `restricted`, `deprecated` or `withdrawn`; required, default `draft`.
+- `supplier_tenant` (FK to `tenancy.Tenant`, `PROTECT`) or `supplier_name` (text), not both. The supplier's name is the tenant's name or the text.
+- `originator`: text, the organisation that created the model.
+- `package_url`: text (rule 11).
+- `download_location`, `homepage`, `model_card_url`, `signature_url`: URI (rules 10 and 11). `signature_url` points at a detached signature; the plugin does not verify it.
+- `release_time`, `built_time`: date and time.
+- `primary_purpose`: one of the 29 SPDX `SoftwarePurpose` values; required, default `model`.
+- `model_format`: `safetensors`, `gguf`, `onnx`, `pytorch_pickle`, `tensorflow_savedmodel` or `other`. This is the plugin's own list. The page of a `pytorch_pickle` artefact shows a notice that loading a pickle file can execute code.
+- `quantization`: text; no naming standard was found.
+- `parameter_count`: positive big integer.
+- `declared_license`, `concluded_license`: FK to `ModelLicense`, `PROTECT`.
+- Model card:
+  - `approach`: `supervised`, `unsupervised`, `reinforcement-learning`, `semi-supervised` or `self-supervised`, spelled as in the CycloneDX schema.
+  - `task`, `architecture_family`, `model_architecture`: text.
+  - `input_formats`, `output_formats`: list of text.
+  - `intended_users`, `use_cases`, `performance_tradeoffs`: list of text.
+  - `limitation`, `information_about_training`, `information_about_application`: text.
+  - `type_of_model`, `domain`, `standard_compliance`, `model_explainability`, `model_data_preprocessing`: list of text.
+  - `autonomy_type`, `use_sensitive_personal_information`: `yes`, `no` or `noAssertion`.
+  - `safety_risk_assessment`: `serious`, `high`, `medium` or `low`.
+  - `hyperparameters`: JSON object whose values are text, default empty.
+- `properties_unmapped`: JSON, default empty, read-only in the form; what an import found and the plugin has no field for.
 
-**ArtifactHash**: one digest.
+**ModelMetric**: one performance figure.
 
-- `artifact`: optional FK to `ModelArtifact`; `dataset`: optional FK to `Dataset`; exactly one is set (rule 3).
-- `algorithm`: choice of the 14 CycloneDX hash algorithms listed above; required.
-- `value`: text, required, stored lowercase.
-- `scope`: choice `weights_file`, `file_manifest`, `archive`; required. `scope_note`: optional text (which file or manifest).
-- Exported as CycloneDX `hashes` (the property names inside a hash object have not been read, open question Q6) and, later, SPDX `verifiedUsing`.
+- `artifact`: FK to `ModelArtifact`, required, `CASCADE`.
+- `name`, `value`: text, required.
+- `data_slice`: text, the part of the data the figure was computed on.
+- `decision_threshold`, `confidence_lower`, `confidence_upper`: text.
+- Unique together: `artifact`, `name`, `data_slice`.
 
-**ModelFileLocation**: where the bytes are stored.
+**ModelEnergyUse**: energy used for one activity.
 
-- `artifact`: FK, required. `kind`: choice `registry`, `object_store`, `file_share`, `local_disk`, `container_image`; required.
-- `url`: optional URL (rule 10). `path`: optional text. At least one of `url` and `path`.
-- `assigned_object_type`/`assigned_object_id`: optional generic relation to `dcim.Device`, `virtualization.VirtualMachine` or `ipam.Service`.
-- `tenant`: optional FK to `tenancy.Tenant`.
-- `verified_on`: optional datetime, written by an external collector after it checked a digest; the plugin computes nothing.
+- `artifact`: FK, required, `CASCADE`.
+- `activity`: `design`, `data-collection`, `data-preparation`, `training`, `fine-tuning`, `validation`, `deployment`, `inference` or `other`; required.
+- `energy_kwh`: decimal with six decimal places, 0 or higher, required.
+- `provider_name`: text, required.
+- `energy_source`: `coal`, `oil`, `natural-gas`, `nuclear`, `wind`, `solar`, `geothermal`, `hydropower`, `biofuel`, `unknown` or `other`; required, default `unknown`.
+- Unique together: `artifact`, `activity`, `provider_name`, `energy_source`.
 
-**ModelLicense**: reference table.
-
-- `spdx_id`: optional text (for example `Apache-2.0`); `custom_name`: optional text; exactly one of the two. Unique on each when set.
-- `license_class`: choice `permissive`, `weak_copyleft`, `strong_copyleft`, `restricted_use` (use-limited "responsible AI" or non-commercial terms), `proprietary`, `unknown`; required. The class is the operator's classification; SPDX defines no such classes.
-- `url`, `text_reference`: optional.
-- Validation of `spdx_id` against the SPDX License List is a later item; the list has not been read (open question Q7).
-
-**Dataset**: one CycloneDX component of type `data` with one `data` entry; later one SPDX `DatasetPackage`.
-
-- `name`, `slug`, `version` (required); `description` (optional).
-- `data_type`: choice `source-code`, `configuration`, `dataset`, `definition`, `other` (CycloneDX `componentData.type`); required, default `dataset`.
-- `spdx_dataset_types`: multi-choice of the 14 SPDX `DatasetType` values; optional in the first version (SPDX export later needs one or more).
-- `classification`: optional text (CycloneDX `classification`). `provenance`: optional text (SPDX `dataCollectionProcess`, `sourceInfo`).
-- `originator`, `supplier_name`, `download_location`, `release_time`, `built_time`: optional, as on `ModelArtifact`.
-- `license`: optional FK to `ModelLicense`, `PROTECT`.
-- `contains_personal_data`: choice `yes`, `no`, `noAssertion`; required, default `noAssertion` (SPDX `hasSensitivePersonalInformation`, whose type is open question Q8). `sensitive_data_notes`: list of text (CycloneDX `sensitiveData`, an array of strings).
-- `intended_use`, `known_bias`, `anonymization_method`, `preprocessing`, `confidentiality_level`, `availability`, `noise`, `update_mechanism`: optional text; `size`: optional non-negative big integer. These are kept for the later SPDX export; their SPDX types and units are open question Q9.
-- `properties_unmapped`: JSON, default empty.
-
-**DatasetUse**: a model's use of a dataset.
-
-- `artifact`, `dataset`: FKs, required. `role`: choice `training`, `fine_tuning`, `evaluation`, `validation`, `reference`; required. Unique together (`artifact`, `dataset`, `role`).
-- CycloneDX export: one `modelCard.modelParameters.datasets` item `{ "ref": <bom-ref of the data component> }` per dataset. SPDX export (later): `trainedOn` for `training` and `fine_tuning`, `testedOn` for `evaluation` and `validation`; `reference` is not exported to SPDX.
+CycloneDX requires a provider and a source for each energy figure, so both are required here; `unknown` is one of its values for the source.
 
 **ModelLineage**: how one artefact came from another.
 
-- `child`, `parent`: FKs to `ModelArtifact`, required. `kind`: choice `fine_tune`, `quantization`, `distillation`, `merge`, `adapter`, `conversion`, `other` (the plugin's own list); required. `method_note`: optional text; `date`: optional date. Unique together (`child`, `parent`).
-- A merge has several parents, so a child may have several rows. Exported as CycloneDX `pedigree.ancestors` (the parent component, by reference) and, later, SPDX `descendantOf`. There is no `parent` field on `ModelArtifact`; lineage lives only in this table.
+- `child`: FK to `ModelArtifact`, required, `CASCADE`. `parent`: FK to `ModelArtifact`, required, `PROTECT`.
+- `kind`: `fine_tune`, `quantization`, `distillation`, `merge`, `adapter`, `conversion` or `other`; required. This is the plugin's own list.
+- `method_note`: text. `date`: date.
+- Unique together: `child`, `parent`.
 
-**ModelDeployment**: a model artefact running somewhere.
+**ModelFileLocation**: where the bytes are stored.
+
+- `artifact`: FK, required, `CASCADE`.
+- `kind`: `registry`, `object_store`, `file_share`, `local_disk` or `container_image`; required.
+- `url`: URI. `path`: text. At least one of the two.
+- `assigned_object`: optional generic relation to `dcim.Device`, `virtualization.VirtualMachine` or `ipam.Service`.
+- `tenant`: FK to `tenancy.Tenant`, `PROTECT`.
+- `verified_on`: date and time, written by an external collector after it checked a digest.
+
+**ModelDeployment**: an artefact running somewhere.
 
 - `artifact`: FK, required, `PROTECT`.
-- `assigned_object_type`/`assigned_object_id`: required generic relation to `dcim.Device`, `virtualization.VirtualMachine`, `virtualization.Cluster` or `ipam.Service` (whose parent in 4.7.6 is a device, a VM or an FHRP group).
-- `environment`: choice `production`, `staging`, `development`, `test`; required. `tenant`: optional FK to `tenancy.Tenant`.
-- `start_date` (required), `end_date` (optional, not before `start_date`).
-- `ai_system_reference`: optional text naming a system in OPL-08 (`netbox-ai-register`). A real FK across two optional plugins is a later item.
+- `assigned_object`: required generic relation to `dcim.Device`, `virtualization.VirtualMachine`, `virtualization.Cluster` or `ipam.Service`.
+- `environment`: `production`, `staging`, `development` or `test`; required.
+- `tenant`: FK to `tenancy.Tenant`, `PROTECT`.
+- `start_date`: date, required. `end_date`: date. A deployment without an end date is **running**.
+- `loaded_digest_algorithm` (values as in `ArtifactHash`), `loaded_digest` (text, stored in lower case), `loaded_digest_on` (date and time): the digest a collector found on the host. Algorithm and digest are set together.
+- `ai_system_reference`: text naming a system in OPL-08 (`netbox-ai-register`). It is text and is not checked, because a foreign key would make OPL-08 a requirement of this plugin.
+- Unique together while running: `artifact`, `assigned_object`, `environment`.
 
-**ExportJob**: one export, kept for audit. `format` (choice `cyclonedx-1.7-json`), `scope` (text: the objects exported), `document_digest` (SHA-256 of the document), `status` (`succeeded`, `refused`, `failed`), `errors` (text), `created` (from `NetBoxModel`). Read-only in the UI.
+### Datasets
+
+**Dataset**: one CycloneDX component of type `data`; one SPDX `DatasetPackage`.
+
+- `name` (text, required), `slug` (required), `version` (text, required). Unique together: `slug`, `version`.
+- `description`: text.
+- `data_type`: `source-code`, `configuration`, `dataset`, `definition` or `other`; required, default `dataset`.
+- `dataset_types`: list with values from `audio`, `categorical`, `graph`, `image`, `noAssertion`, `numeric`, `other`, `sensor`, `structured`, `syntactic`, `text`, `timeseries`, `timestamp`, `video`.
+- `originator`, `supplier_name`: text. `download_location`: URI. `release_time`, `built_time`: date and time.
+- `declared_license`, `concluded_license`: FK to `ModelLicense`, `PROTECT`.
+- `classification`: text.
+- `collection_process`: text, how the data was collected. `source_info`: text, where it came from.
+- `contains_personal_data`: `yes`, `no` or `noAssertion`; required, default `noAssertion`. SPDX words its property as sensitive personal information; the operator decides what counts.
+- `sensitive_data_notes`: list of text.
+- `intended_use`, `noise`, `update_mechanism`: text.
+- `known_bias`, `anonymization_methods`, `preprocessing`: list of text.
+- `confidentiality_level`: `clear`, `green`, `amber` or `red`.
+- `availability`: `clickthrough`, `directDownload`, `query`, `registration` or `scrapingScript`.
+- `size_bytes`: big integer, 0 or higher. SPDX measures the size in bytes.
+- `properties_unmapped`: as on `ModelArtifact`.
+
+**DatasetUse**: a model's use of a dataset.
+
+- `artifact`: FK to `ModelArtifact`, required, `CASCADE`. `dataset`: FK to `Dataset`, required, `PROTECT`.
+- `role`: `training`, `fine_tuning`, `evaluation`, `validation` or `reference`; required.
+- Unique together: `artifact`, `dataset`, `role`.
+
+### Digests and licences
+
+**ArtifactHash**: one digest.
+
+- `artifact`: FK to `ModelArtifact`, `CASCADE`. `dataset`: FK to `Dataset`, `CASCADE`. Exactly one is set.
+- `algorithm`: `MD5`, `SHA-1`, `SHA-256`, `SHA-384`, `SHA-512`, `SHA3-256`, `SHA3-384`, `SHA3-512`, `BLAKE2b-256`, `BLAKE2b-384`, `BLAKE2b-512`, `BLAKE3`, `Streebog-256` or `Streebog-512`; required.
+- `value`: text, required, stored in lower case.
+- `scope`: `weights_file`, `file_manifest`, `archive` or `unspecified`; required, default `unspecified`.
+- `scope_note`: text, which file or manifest.
+- Unique together: `artifact`, `algorithm`, `value`, and `dataset`, `algorithm`, `value`.
+
+**ModelLicense**: reference table, filled by the operator and by imports. The plugin ships no rows.
+
+- `slug`: unique, required; letters, digits and hyphens only, because the SPDX export uses it in `LicenseRef-<slug>`.
+- `spdx_id` (text, unique when set) or `custom_name` (text, unique when set); exactly one.
+- `license_class`: `permissive`, `weak_copyleft`, `strong_copyleft`, `restricted_use` (use-limited "responsible AI" or non-commercial terms), `proprietary` or `unknown`; required, default `unknown`. The class is the operator's classification; SPDX defines no such classes.
+- `url`: URI. `text`: text of the licence.
+
+**LicensePolicy**: which licences may be deployed.
+
+- `name`: unique, required. `enabled`: boolean, default true.
+- `tenant`: FK to `tenancy.Tenant`, `CASCADE`; empty means every deployment.
+- `environments`: list of `ModelDeployment.environment` values; empty means all.
+- `allowed_classes`: list of `license_class` values, at least one.
+- `include_training_data`: boolean, default false.
+- `enforcement`: `refuse` or `warn`; required, default `warn`.
+- `blocked_licenses`: many-to-many to `ModelLicense`; these are not allowed even when their class is. The link table `BlockedLicense` has `policy` (FK, `CASCADE`) and `license` (FK, `PROTECT`), unique together, so that a blocked licence cannot be deleted.
+
+### Exchange
+
+**ExchangeRecord**: one export or import, kept for audit. The plugin writes it; users can view and delete it, not add or edit it.
+
+- `direction`: `export` or `import`; required.
+- `document_format`: `cyclonedx-1.6-json` (import only), `cyclonedx-1.7-json` or `spdx-3.0.1-json`; empty when an imported file is none of them.
+- `scope`: text, the artefacts exported, or the name of the imported file.
+- `document_digest`: text, the SHA-256 of the document; empty when none was produced.
+- `status`: `succeeded`, `refused` or `failed`; required.
+- `messages`: list of text.
+- The time is the `created` field of `NetBoxModel`; the user is in the change log. The document itself is not kept.
 
 ## Rules enforced on save
 
-Validation sits in each model's `clean()`, so the UI form, the REST API and the CSV import refuse the same input. A rule marked *warning* does not block; it shows on the object page and in the completeness API. Rules that look at related rows are checked when the parent object is saved with the status named in the rule; as related rows are created after the parent, an artefact is created at `draft` and approved afterwards.
+The rules sit in each model's `clean()`, so the UI form, CSV import and the REST API refuse the same input. An artefact is created as a draft, gets its related rows, and is then approved. Values that are stored in another form than entered (digests in lower case, `spdx_id` in the spelling of the list) are changed in `save()`, and `clean()` applies the same step before it checks. A deletion is refused by `PROTECT` where the use is a foreign key; rules 2 and 5 use a `pre_delete` receiver that raises `AbortRequest`. That receiver also fires for rows deleted by cascade, so it refuses only when the deletion was started on the digest or lineage row itself, which the `origin` argument of the signal tells.
 
-1. `ModelArtifact.status = approved` requires: `version`, `download_location`, `release_time`, `primary_purpose`, and one of `supplier_tenant` or `supplier_name` (the SPDX `AIPackage` properties with minimum count 1 that the plugin stores; `name` is always required, `spdxId` and `creationInfo` are generated at export; `originator` is not required, because `originatedBy` has minimum count 0); both licences set; at least one `ArtifactHash` with `scope` `weights_file` or `file_manifest` and an algorithm other than `MD5` and `SHA-1` (a plugin policy, not a standard rule).
-2. An `ArtifactHash.value` is stored lowercase and must be hexadecimal of the length its algorithm gives: 32 characters for MD5; 40 for SHA-1; 64 for SHA-256, SHA3-256, BLAKE2b-256, Streebog-256, and for BLAKE3 (the plugin accepts only BLAKE3's default 256-bit output); 96 for SHA-384, SHA3-384, BLAKE2b-384; 128 for SHA-512, SHA3-512, BLAKE2b-512, Streebog-512.
-3. An `ArtifactHash` has exactly one of `artifact` and `dataset`. Unique together (`artifact` or `dataset`, `algorithm`, `value`).
-4. `ModelArtifact.status = approved` is refused when `concluded_license` has `license_class = unknown`.
-5. `ModelLineage`: `child` differs from `parent`; the graph is acyclic (a child cannot be its own ancestor); a child linked with `kind` `quantization`, `conversion` or `adapter` has exactly one parent row; a child with `kind = merge` has at least two parent rows, checked when the child is approved.
-6. A `ModelDeployment` cannot be created, or moved to another host, for an artefact whose status is `withdrawn` or `restricted`. Existing deployments are not changed; a report lists them.
-7. A `ModelDeployment` in `production` requires its artefact to be `approved`.
-8. *Warning:* a `Dataset` with `contains_personal_data = yes` and an empty `provenance`, or without a contact assigned in the custodian role, is flagged; so is every `ModelArtifact` with a `training` or `fine_tuning` `DatasetUse` of that dataset.
-9. `ModelLicense` has exactly one of `spdx_id` and `custom_name`.
-10. A URL field (`download_location`, `homepage`, `model_card_url`, `ModelFileLocation.url`) is refused when it carries user information (`user:password@`) or a query key from a configurable list (default `token`, `access_token`, `api_key`, `sig`, `signature`, `x-amz-signature`, `x-amz-credential`), so credentials are not stored.
-11. `end_date` of a deployment is not before its `start_date`; the generic relations accept only the listed types.
+**Artefacts**
 
-Export-time checks (not `clean()`):
+1. An artefact can be saved as `approved` only when it is **complete**: `download_location`, `release_time`, a supplier, `declared_license` and `concluded_license` are set, the class of the concluded licence is not `unknown`, and it has at least one **qualifying digest**. That is an `ArtifactHash` with scope `weights_file` or `file_manifest` and an algorithm other than MD5 and SHA-1. The first three come from the mandatory properties of the SPDX `AIPackage`; the licences come from its AI profile; the digest is a policy of this plugin.
+2. An approved artefact stays complete. Its last qualifying digest cannot be deleted, moved or changed so that it no longer qualifies. The class of a licence cannot be set to `unknown` while the licence is the concluded licence of an approved artefact. Deleting the artefact itself still deletes its digests.
+3. An artefact with a running production deployment cannot go back to `draft`. It can become `restricted`, `deprecated` or `withdrawn`; its running deployments are then not changed, and a report lists them.
+4. A digest is hexadecimal and has the length of its algorithm: 32 characters for MD5; 40 for SHA-1; 64 for SHA-256, SHA3-256, BLAKE2b-256, BLAKE3 and Streebog-256; 96 for SHA-384, SHA3-384 and BLAKE2b-384; 128 for SHA-512, SHA3-512, BLAKE2b-512 and Streebog-512. BLAKE3 can produce other lengths; the plugin accepts 64 only. The same check applies to `loaded_digest`.
+5. An artefact is not its own ancestor, directly or through other artefacts. A child with a `quantization`, `conversion` or `adapter` row has no other parent row. A child with a `merge` row has at least two parent rows, of any kind; this last check runs when the child is approved. While the child is approved, a lineage row cannot be added, deleted, moved to another child or changed when the child would then have a `merge` row and only one parent. Rows that are deleted together with their child are not refused.
 
-12. Each exported component gets a `bom-ref` built from slug and version; the exporter refuses a document in which two `bom-ref` values are equal.
-13. An export of an artefact that fails rule 1 is refused, naming each missing field; the refusal is recorded in `ExportJob`.
-14. Every exported document is validated against the bundled CycloneDX 1.7 JSON schema before it is returned; a failure is recorded in `ExportJob` and nothing is returned.
+**Deployments**
+
+6. The status of the artefact limits a running deployment: none for `withdrawn` or `restricted`; in `production` only `approved`. The rule is checked when a running deployment is created, when an ended one loses its end date, and when the artefact, the host, the environment or the tenant of a running one changes. Other edits, such as setting the end date, are always possible. A deployment entered with an end date is history and is not checked.
+7. A licence policy applies to a running deployment when it is enabled, its tenant is empty or equal to the deployment's tenant, and its environments are empty or contain the deployment's environment. The licence judged is the concluded licence, else the declared one; without either the class counts as `unknown`. The deployment breaks the policy when the class is not in `allowed_classes` or the licence is in `blocked_licenses`. With `include_training_data` the same test is made for each dataset the artefact uses for `training` or `fine_tuning`. With `refuse` the deployment is refused, naming the policy and the licence, at the same moments as in rule 6; with `warn` it is saved and flagged. A policy, licence or dataset use that changes later never changes a deployment; the report lists the deployments that now break a policy.
+8. `end_date` is not before `start_date`. The generic relations accept only the listed types, and the object must exist.
+
+**Licences, locations and identifiers**
+
+9. `spdx_id` is a value of the bundled SPDX licence list, compared without regard to case and stored as the list writes it. A licence that is not on the list, or an expression such as `MIT OR Apache-2.0`, is entered as `custom_name`. The bundled list of ids also contains licence exceptions, such as `Classpath-exception-2.0`; they are not licences on their own and are refused as `spdx_id`.
+10. A URI field, and the qualifiers of `package_url`, are refused when they carry a user name or password, or a query key from the setting `secret_query_keys` (default `token`, `access_token`, `api_key`, `sig`, `signature`, `x-amz-signature`, `x-amz-credential`), so that credentials are not stored.
+11. A URI field has a scheme; schemes such as `s3` and `oci` are allowed, `javascript` and `data` are not, and only `http` and `https` are shown as links. `package_url` follows ECMA-427 clause 5.6: the scheme `pkg`, a type that starts with a letter and holds only letters, digits, `.` and `-`, a name, and correctly formed qualifiers. The rules of each single purl type are not checked, because the list of types changes outside the standard.
+
+Conditions shown as warnings on the object page, in the list filter "has warnings" and in the reports:
+
+- a dataset with `contains_personal_data` = `yes` and either no `collection_process` and no `source_info`, or no contact in the custodian role; and every artefact that uses such a dataset for `training` or `fine_tuning`;
+- a running deployment whose `loaded_digest` equals no `ArtifactHash` of the artefact with the same algorithm ("unverified weights"). It is a warning because the collector reports what it found;
+- a running deployment that breaks rule 6 or 7 because something changed after it was saved;
+- an approved artefact without a contact in the owner role.
+
+**Deletion.** An artefact with deployments, or that is the parent of another artefact, cannot be deleted; neither can a dataset that an artefact uses, a licence that an artefact, a dataset or a policy names, or a tenant that a supplier, location or deployment field names. The policies of a tenant are deleted with it. When a device, virtual machine, cluster or service is deleted, a `pre_delete` receiver deletes its deployment rows one by one, so that each is in the change log, and empties `assigned_object` of the file locations stored there, which keep their URL or path. Without either field a location cannot exist, so none becomes invalid.
+
+## Documents: mapping, export and import
+
+### Field mapping
+
+One mapping serves export and import. "–" means the format has no place for the value: it is not exported, and the export says so in its messages.
+
+| Plugin | CycloneDX 1.7 | SPDX 3.0.1 |
+| --- | --- | --- |
+| Artefact | component `machine-learning-model` | `ai_AIPackage` |
+| Dataset | component `data` with one `data` entry | `dataset_DatasetPackage` |
+| `name`, `version`, `description` | same names | `name`, `software_packageVersion`, `description` |
+| `slug` | property `slug` | in the `spdxId` |
+| supplier | `supplier.name` | `suppliedBy`, an `Organization` |
+| `originator` | `manufacturer.name` | `originatedBy`, an `Organization` |
+| `package_url` | `purl` | `software_packageUrl` |
+| `download_location` | external reference `distribution`; for a dataset also `data[0].contents.url` | `software_downloadLocation` |
+| `homepage` | external reference `website` | `software_homePage` |
+| `model_card_url` | external reference `model-card` | external reference `documentation` |
+| `signature_url` | external reference `digital-signature` | external reference `other`, comment `digital-signature` |
+| `release_time`, `built_time` | properties `release-time`, `built-time` | `releaseTime`, `builtTime`, in UTC, whole seconds |
+| `primary_purpose` | – | `software_primaryPurpose` (always `data` for a dataset) |
+| `model_format`, `quantization`, `parameter_count` | properties `model-format`, `quantization`, `parameter-count` | – |
+| licences | `licenses`, with `acknowledgement`; `id` for an SPDX id, else `name`; with `url` | one `hasDeclaredLicense` and one `hasConcludedLicense` relationship to a `simplelicensing_LicenseExpression` |
+| digests | `hashes` (`alg`, `content`); scope and note in the property `hash-scope` | `verifiedUsing`, a `Hash`; scope and note in its `comment` |
+| `approach`, `task`, `architecture_family`, `model_architecture`, input and output formats | `modelCard.modelParameters` | – |
+| `intended_users`, `use_cases`, `performance_tradeoffs` | `modelCard.considerations`: `users`, `useCases`, `performanceTradeoffs` | – |
+| `limitation` | `considerations.technicalLimitations`, one entry | `ai_limitation` |
+| the other model-card fields | – | the `ai_` property of the same meaning; `hyperparameters` as `DictionaryEntry` items |
+| `ModelMetric` | `quantitativeAnalysis.performanceMetrics`: `type`, `value`, `slice`, `confidenceInterval`; threshold – | `ai_metric`, and `ai_metricDecisionThreshold` with the same key; the key is the name, with the slice in brackets when set; confidence interval – |
+| `ModelEnergyUse` | `considerations.environmentalConsiderations.energyConsumptions`: one entry per activity, its rows as `energyProviders`, their sum as `activityEnergyCost` | `ai_energyConsumption` in `kilowattHour`: the sum per activity for `training`, `fine-tuning` and `inference`; other activities, provider and source – |
+| `DatasetUse` | `modelParameters.datasets`, one `ref` per dataset; roles in the property `dataset-role` | `trainedOn` for `training` and `fine_tuning`, `testedOn` for `evaluation` and `validation`; `reference` – |
+| `ModelLineage` | `pedigree.ancestors`; kind, note and date in the properties `lineage-kind`, `lineage-note` and `lineage-date` of the ancestor | `descendantOf`; kind and note in the `comment` of the relationship; date – |
+| dataset `data_type`, `classification`, `sensitive_data_notes` | `data[0]`: `type`, `classification`, `sensitiveData` | – |
+| the other dataset fields | – | the `dataset_` property of the same meaning; `source_info` as `software_sourceInfo` |
+
+File locations, deployments, policies, `status` and `properties_unmapped` are never exported. The CycloneDX properties carry the prefix `netbox-mlbom:`. `hash-scope` has the value `<algorithm>:<digest>:<scope>:<note>` and `dataset-role` the value `<role>:<bom-ref>`, one property per digest or use.
+
+For SPDX, algorithm names are written as SPDX spells them (`sha256`, `sha3_256`, `blake2b256`); SPDX has no value for Streebog, which is written as `other`. The comment of a `Hash` is `<algorithm>:<scope>:<note>` with the plugin's name of the algorithm, and the comment of a `descendantOf` relationship is `<kind>:<note>`. A missing licence of a dataset or parent is written as `expandedlicensing_NoAssertionLicense`. A custom licence becomes the expression `LicenseRef-<slug>`, with `simplelicensing_customIdToUri` pointing to a `simplelicensing_SimpleLicensingText` element that holds `text`, or the name when there is no text.
+
+### Export
+
+`POST /api/plugins/mlbom/artifacts/export/` and a button on the artefact page and list. Input:
+
+- `format`: `cyclonedx-1.7-json` or `spdx-3.0.1-json`;
+- `artifacts` (ids), or a filter by `tenant` and `environment` that selects the artefacts with a matching running deployment;
+- `include_lineage`: default true, all ancestors;
+- `include_contacts`: default false. When true, the names of owners and custodians are written to `governance` of the CycloneDX data components. Names are personal data, so they are left out unless asked for. The contacts of artefacts are never written, because the model card has no place for them, and SPDX exports carry no contacts.
+
+The answer is one document and the messages; the document holds the artefacts, their datasets and, with `include_lineage`, their ancestors. The datasets of an ancestor that was not selected itself are left out, and so are its references to them. It is written as follows:
+
+- **CycloneDX:** `serialNumber` is a new UUID, `version` is 1, `metadata.timestamp` is the time of the export. A single artefact is `metadata.component`; several artefacts are in `components`, as are all datasets. An ancestor is written whole inside `pedigree.ancestors`, with its own ancestors inside it and without a `bom-ref`, because the same ancestor can occur more than once. Every other component has the `bom-ref` `model:<slug>@<version>` or `dataset:<slug>@<version>`, which is unique because `slug` and `version` are.
+- **SPDX:** one `@graph` with `CreationInfo` (`specVersion` 3.0.1), one `SpdxDocument` that lists all elements, has the artefacts as `rootElement` and names the profiles `core`, `software`, `simpleLicensing`, `ai` and, with datasets, `dataset`. Element ids are `<spdx_namespace>/<new UUID>#<bom-ref>`, with the `bom-ref` percent-encoded; other elements have a running number after the `#`. The settings `spdx_namespace` (a URI) and `spdx_creator` (the name of the creating organisation) have no default.
+
+An export is refused, with every missing field named, when
+
+12. a selected artefact is not complete in the sense of rule 1, whatever its status;
+13. for SPDX, `spdx_namespace` or `spdx_creator` is not set; or a dataset in the document lacks `originator`, `download_location`, `release_time`, `built_time` or `dataset_types`; or an ancestor in the document lacks a supplier, `download_location` or `release_time`. The user can complete the record or export without lineage;
+14. the selection is empty or larger than the setting `export_max_artifacts` (default 500).
+
+Every document is then validated against the bundled schema. If that fails, nothing is returned and the `ExchangeRecord` has the status `failed` with the schema messages. Every export writes one `ExchangeRecord`, also a refused one.
+
+### Import
+
+`POST /api/plugins/mlbom/import/`, a form in the UI and the management command `import_mlbom <file>`. Input: a JSON file, `dry_run` (default true) and `on_existing` (`skip` or `fill`, default `skip`).
+
+1. The file is refused when it is larger than the setting `import_max_bytes` (default 10 MB), is not JSON, is none of the three formats, or fails the bundled schema of its format. An SPDX file must be in the compact form the published JSON schema describes; other JSON-LD forms are refused.
+2. The import reads CycloneDX components of the types `machine-learning-model` and `data`, wherever they stand in the document, and inline `componentData` with a name; or SPDX elements of the types `ai_AIPackage` and `dataset_DatasetPackage` with their relationships. Other components are ignored and counted in the messages.
+3. The name is `<group>/<name>` when the component has a group. The slug is the one the document carries in the places the mapping names, when it is there and valid. Otherwise it is made from the name: `/`, `.`, `:` and `_` are replaced by `-`, Django's `slugify` is applied and the result is cut to 100 characters; a name that leaves nothing gives `x-` and the first eight digits of its SHA-256. A missing version becomes `unspecified`. Two components that lead to the same slug and version are the same object when their digests are equal or one of them has none; otherwise the file is refused.
+4. An object whose slug and version exist already is left unchanged with `skip`. With `fill` its empty fields are filled; a value that is present is never overwritten. The supplier counts as one value: when `supplier_tenant` or `supplier_name` is set, the supplier of the file is not used. A related row is added only when the object has none for the same digest, metric name and slice, activity, dataset or parent, so that a second import does not count energy twice or add a second role.
+5. New artefacts are created as `draft`. A licence is found by `spdx_id`, else by `custom_name`, without regard to case. One that is not in `ModelLicense` is created with the class `unknown` and a slug made from that value as in step 3, with a number added when it is taken. A CycloneDX licence without `acknowledgement` is taken as declared. An expression that is a single SPDX id is read as that id; any other expression becomes a `custom_name`. A digest without a scope gets `unspecified`, a dataset use without a role becomes `reference` and a lineage row without a kind becomes `other`. SPDX `trainedOn` is read as `training` and `testedOn` as `evaluation`.
+6. An energy provider without a name, and every SPDX energy figure, gets the provider `unspecified`; an SPDX figure gets the source `unknown`. `megajoule` is divided by 3.6, and a figure in the unit `other` is kept as unmapped. Figures are rounded to six decimal places, and those with the same activity, provider and source are added. When the figures of the providers of one CycloneDX activity do not add up to its total at that precision, the entry is kept as unmapped. Several technical limitations are joined into one text, one per line.
+7. Everything in a component that has no field is kept in `properties_unmapped` and named in the messages. This includes ethical considerations, fairness assessments, graphics, CO2 figures, governance contacts, sensors, a metric without a name or value or with the name and slice of an earlier one, a digest with an algorithm the plugin does not have, a second value where the plugin has one field (such as a second declared licence), and a URI that rule 10 refuses, which is named without its value and not stored.
+8. All rules above apply to the imported rows. The import is one transaction: when one row is refused, nothing is stored and all refusals are listed.
+
+A dry run returns the same list of objects to create, fill or skip, stores nothing and writes no `ExchangeRecord`. A real import writes one, also when it is refused. A test per format exports a full record, imports it into an empty database and compares every field that the format can carry; the known differences for SPDX are the dataset roles it merges and the provider and source of energy figures.
 
 ## UI, API and integrations
 
-- **Generic views** for each model: list, detail, add/edit, CSV/YAML import, bulk edit, bulk delete, changelog, journal; Contacts tab on `ModelArtifact` and `Dataset`.
-- **Artefact page**: model-card panel, metrics, hashes, licences, lineage (parents and children), datasets with roles, file locations, deployments, and a completeness list ("CycloneDX 1.7: ready" or the missing fields).
-- **Host tab**: a "Models" tab on `dcim.Device`, `virtualization.VirtualMachine`, `virtualization.Cluster` and `ipam.Service` pages, registered with `register_model_view`, listing artefacts deployed there and, on devices, VMs and services, artefacts whose files are stored there.
-- **Export**: `GET /api/plugins/mlbom/artifacts/<id>/export/?format=cyclonedx-1.7-json` returns one document with the artefact, its datasets, its parent artefacts and their hashes and licences; a bulk export by tenant or environment.
-- **REST API and GraphQL** in the documented NetBox pattern (`NetBoxModelSerializer`, `NetBoxModelViewSet`, nested brief objects, strawberry types). **Filter sets** for licence class, status, environment and tenant. **Search indexes** on names, purls and hash values, so a search for a SHA-256 value finds the artefact.
-- **Reports**: "deployed models by licence class", "datasets with personal data", "withdrawn or restricted but deployed", "artefacts with no digest".
-- **Integrations (optional)**: OPL-08 (`netbox-ai-register`) and `netbox-ai` by text reference only (below). External collectors write `verified_on` through the REST API with their own token.
-
-## First version and later
-
-**First version:** `ModelArtifact`, `ModelMetric`, `ArtifactHash`, `ModelLicense`, `Dataset`, `DatasetUse`, `ModelLineage`, `ModelDeployment`, `ModelFileLocation`, `ExportJob`; rules 1–14; host tabs; CycloneDX 1.7 JSON export.
-**Later:** CycloneDX 1.6 and 1.7 import with dry run and a round-trip test (import, export, compare every mapped field; unmapped fields kept in `properties_unmapped`); SPDX 3.0.1 JSON-LD export and import; per-tenant licence policies (allowed classes, blocked SPDX ids, environments) applied to deployments and to training datasets; a `loaded_digest` field on deployments with an "unverified weights" warning when it matches no hash; signature records; SPDX License List validation; `energyConsumption` and the remaining model-card fields (`considerations`, graphics); a real FK to OPL-08 (`netbox-ai-register`) systems.
-
-## Largest part
-
-The importers and the SPDX graph writer, with round-trip tests, are the largest part of the work.
+- **Standard views:** list, detail, add, edit, CSV import, bulk edit and bulk delete for every model except `ExchangeRecord`, which has list, detail and delete; with REST, GraphQL and the Contacts tab on artefacts and datasets.
+- **Artefact page:** model card, metrics, energy, digests, licences, lineage (parents and children), datasets with their roles, file locations, deployments, warnings, and for each format "ready" or the list of missing fields. The same list is `GET /api/plugins/mlbom/artifacts/<id>/completeness/`.
+- **Host tab:** a "Models" tab on device, virtual machine, cluster and service pages, with the artefacts deployed there and, except on clusters, the artefacts whose files are stored there.
+- **Filters and search:** filters by licence class, status, environment, tenant and warnings; a search index on names, purls and digests, so that a search for a SHA-256 value finds the artefact.
+- **Reports**, each a page with CSV download: deployed models by licence class; running deployments that break rule 6 or a licence policy; datasets with personal data and the models trained on them; artefacts without a qualifying digest; running deployments with unverified weights.
+- **Collectors** write `verified_on` and the `loaded_digest` fields through the REST API with their own token. The plugin does not contact any host.
 
 ## Design risks
 
-1. **What does a digest cover?** A model is often many files or a directory. The plugin records a digest and its `scope`, but no standard read defines one digest for a model directory. Operators must choose between a manifest digest and per-file digests.
-2. **Format drift.** The 1.7 schema was read from the `master` branch (open question Q2); a schema change after release would change the export. The bundled schema file is pinned by digest at build time.
-3. **Two formats do not map one to one.** A third-party mapping (OWASP AIBOM generator documentation) reports that only 17 of 29 fields share a name between CycloneDX and SPDX; that figure has not been checked again (open question Q10). The plugin therefore converts each format to its own model and never converts one format into the other.
-4. **SPDX complexity.** SPDX 3.0.1 is a graph of elements, relationships and creation information, not a flat record; the JSON-LD writer is the most expensive later component.
-5. **Licence classification** is subjective. Use-restricted AI licences have no SPDX class; `restricted_use` is the plugin's own class and needs documentation.
-6. **Legal usefulness is unproven.** No regulator that accepts either format for AI Act documentation was found (open question Q4). The plugin is an inventory and security record, not compliance evidence.
-7. **Scope creep towards a registry.** Model registries and CI systems are the sources of truth for artefacts; NetBox is the source for hosts. The plugin accepts collector input and does not replace a registry.
-8. **Secrets.** The plugin never stores model files or credentials; rule 10 catches the common forms of a token in a URL, not every form.
-9. **Dataset confidentiality.** Dataset descriptions can themselves be sensitive; object permissions apply, but NetBox has no field-level hiding.
-10. **Standalone or part of OPL-08.** Both link by text in the first version, so either can ship alone (open question Q11).
-
-### Overlap with other plugins and NetBox
-
-- **`netbox-ai`** (AGPL-3.0; NetBox 4.6; 0 stars; 43 commits as read on 21 Dec 2026; its README says live verification is outstanding): `ModelCatalog` and `ModelVariant` hold model name and variant records, plus `GpuDevice`, `InferenceDeployment` and gateway routes. The overlap on "which model is deployed where" is real. This plugin adds what that README does not mention: digests, two licences, datasets, lineage and a CycloneDX export. It imports no code from `netbox-ai`, copies none, and refers to an `InferenceDeployment` only by URL or text. Whether depending on an AGPL-3.0 plugin's models would bind this plugin's licence is a question for legal advice (open question Q12).
-- **NetBox Custom Objects** can hold the same fields without the cross-field rules or the export.
-- **OPL-08 (`netbox-ai-register`)** is the consumer of these records for Annex IV 2(a) and 2(d).
-- **OPL-05 (`netbox-cbom`)** uses CycloneDX for cryptographic assets. A design option: a shared export library would reduce work for both plugins.
+- **What a digest covers.** A model is often many files. No standard that was read defines one digest for a model directory, so the operator chooses between a manifest digest and per-file digests, and records it in `scope`.
+- **Two formats that differ.** CycloneDX and SPDX do not map one to one. The plugin converts each format to its own model and never one format into the other; the table above shows what each cannot carry.
+- **Not modelled.** Ethical considerations, fairness assessments, graphics and CO2 figures of the CycloneDX model card are kept from an import but cannot be edited or exported. Signatures are recorded as a link only.
+- **Licence classification** is subjective. `restricted_use` is the plugin's own class.
+- **Licence list.** A licence added to the SPDX list after version 3.29.0 is entered as a custom name until a plugin release bundles a newer list, because the CycloneDX schema refuses an unknown id.
+- **Legal usefulness is unproven.** No source that was read says that a regulator accepts either format as documentation for the EU AI Act. The plugin is an inventory and security record, not compliance evidence.
+- **Not a model registry.** Model registries and CI systems remain the sources of truth for artefacts, NetBox for hosts.
+- **Secrets.** Rule 10 catches the common forms of a credential in a URI, not every form.
+- **Confidential descriptions.** Object permissions apply, but NetBox cannot hide single fields.
+- **Other plugins.** This plugin ships on its own. OPL-08 (`netbox-ai-register`) is linked by text only. OPL-05 (`netbox-cbom`) also writes CycloneDX; the two share no code.
+- **Overlap with [`netbox-ai`](https://github.com/JamesonRGrieve/netbox-ai)** (AGPL-3.0; its README names NetBox 4.6 and 4.7). Its `ModelCatalog`, `ModelVariant` and `InferenceDeployment` also record which model runs where, to place models on GPUs. Its README names no digests, datasets, lineage, licence policies or document exchange. This plugin uses none of its code and does not depend on it.
+- NetBox Custom Objects can hold the same fields without the rules and the document exchange.
 
 ## Sources
 
-- <https://raw.githubusercontent.com/CycloneDX/specification/master/schema/bom-1.7.schema.json>
-- <https://cyclonedx.org/docs/1.7/json/>
-- <https://cyclonedx.org/specification/overview/>
-- <https://spdx.github.io/spdx-spec/v3.0.1/model/AI/Classes/AIPackage/>
-- <https://spdx.github.io/spdx-spec/v3.0.1/model/AI/AI/>
-- <https://spdx.github.io/spdx-spec/v3.0.1/model/Core/Vocabularies/PresenceType/>
-- <https://spdx.github.io/spdx-spec/v3.0.1/model/AI/Vocabularies/SafetyRiskAssessmentType/>
-- <https://spdx.github.io/spdx-spec/v3.0.1/model/Dataset/Vocabularies/DatasetType/>
-- <https://spdx.github.io/spdx-spec/v3.0.1/model/Software/Vocabularies/SoftwarePurpose/>
-- <https://spdx.github.io/spdx-spec/v3.0.1/model/Core/Vocabularies/RelationshipType/>
-- <https://spdx.github.io/spdx-spec/v3.0.1/model/Dataset/Classes/DatasetPackage/>
-- <https://artificialintelligenceact.eu/annex/4/>
-- <https://artificialintelligenceact.eu/article/53/>
-- <https://genai.owasp.org/llm-top-10/>
-- <https://securityboulevard.com/2026/11/the-ai-bill-of-materials-how-to-inventory-your-ai-supply-chain/> (secondary)
-- OWASP AIBOM Generator field-mapping reference, third-party (the page at huggingface.co/spaces/GenAISecurityProject/OWASP-AIBOM-Generator answered 404 on 21 December 2026; find its current location before relying on it)
-- The `netbox-ai` project's README on GitHub (read 21 Dec 2026)
-- NetBox 4.7.6 code: `netbox/models/features.py`, `tenancy/models/contacts.py`, `ipam/constants.py`, `docs/plugins/development/models.md`
+Read on 21 December 2026:
 
-## Open questions
+- SPDX 3.0.1: `AIPackage`, the AI profile and the vocabularies `PresenceType`, `SafetyRiskAssessmentType`, `DatasetType`, `SoftwarePurpose` and `RelationshipType`.
+- EU AI Act, Annex IV and Art. 53 (artificialintelligenceact.eu).
+- OWASP Top 10 for LLM Applications 2025 (genai.owasp.org).
+- NetBox 4.7.6 code: `netbox/models/features.py`, `tenancy/models/contacts.py`, `ipam/constants.py`.
 
-Q1. Is CycloneDX 1.7 published as ECMA-424, as the CycloneDX overview page states? It would be settled by reading the publication at ecma-international.org; it affects only how the standard is cited.
+Read on 25 December 2026:
 
-Q2. Does the `bom-1.7.schema.json` file on the `master` branch of the CycloneDX specification repository equal the released 1.7 schema, and what do the 115,716 characters after the first 200,000 of that file contain? It would be settled by comparing the released schema file with the one read and reading the rest of it; the bundled schema, export rule 14 and the field lists taken from the schema depend on it.
-
-Q3. Are the mandatory properties of the SPDX 3.0.1 `DatasetPackage` class exactly `builtTime`, `creationInfo`, `datasetType`, `downloadLocation`, `name`, `originatedBy`, `primaryPurpose`, `releaseTime` and `spdxId`? It would be settled by reading the `DatasetPackage` page again; the later SPDX dataset export and the `Dataset` fields kept for it depend on it.
-
-Q4. Does any regulator accept a CycloneDX or SPDX file as documentation for the EU AI Act duties (Annex IV 2(a) and 2(d), Art. 53)? It would be settled by reading regulator guidance, with legal advice if needed; until then the plugin is an inventory and security record and makes no compliance claim.
-
-Q5. What does the Package URL (purl) specification define for package types and their validation? It would be settled by reading the specification; `package_url` stays unvalidated until then.
-
-Q6. What are the property names inside a CycloneDX hash object (for example the algorithm and the content value)? It would be settled by reading the `hash` definition in the 1.7 schema; the `ArtifactHash` export depends on it.
-
-Q7. Which SPDX License List identifiers are valid for `ModelLicense.spdx_id`? It would be settled by reading the SPDX License List; the later `spdx_id` validation depends on it.
-
-Q8. What is the type of the SPDX `hasSensitivePersonalInformation` property of a dataset (a `PresenceType` choice or another type)? It would be settled by reading the Dataset profile; the choice list of `Dataset.contains_personal_data` and its later SPDX export depend on it.
-
-Q9. What are the SPDX types and units of the dataset properties kept for the later export (`intended_use`, `known_bias`, `anonymization_method`, `preprocessing`, `confidentiality_level`, `availability`, `noise`, `update_mechanism`, `size`)? It would be settled by reading the `DatasetPackage` property definitions; the field types of those `Dataset` fields depend on it.
-
-Q10. Is the figure that only 17 of 29 fields share a name between CycloneDX and SPDX, as reported by the OWASP AIBOM generator's mapping documentation, correct? It would be settled by checking again that document and counting; it supports the decision never to convert one format into the other.
-
-Q11. Should this plugin ship standalone or as part of OPL-08 (`netbox-ai-register`)? Both link by text in the first version, so either can ship alone; the decision is open and settles packaging and the later foreign key between the two.
-
-Q12. Would depending on the models of an AGPL-3.0 plugin (`netbox-ai`) bind this plugin's licence? It would be settled by legal advice; the reference-only design avoids the question.
+- The README of the `netbox-ai` project: <https://github.com/JamesonRGrieve/netbox-ai>.
+- CycloneDX specification repository: `bom-1.7.schema.json` at the tags 1.7, 1.7.1 and 1.7.2, `bom-1.6.schema.json` at the tag 1.6.2 (the definitions used here) and `spdx.schema.json` at the tag 1.7.2; the list of releases.
+- The ECMA-424 page of Ecma International and the CycloneDX overview page.
+- SPDX 3.0.1: the published JSON schema; `DatasetPackage` and its properties; the AI and Dataset profile pages; `LicenseExpression`, `customIdToUri`, `ElementCollection` and `SpdxDocument`; the annex on licence expressions.
+- Package URL specification, clause 5 (published as ECMA-427), and the type definitions `huggingface` and `mlflow`.
+- SPDX License List 3.29.0, `exceptions.json`.
+- NetBox 4.7.6 code: `netbox/models/deletion.py`, `core/signals.py`, `requirements.txt` (`jsonschema` is part of NetBox).

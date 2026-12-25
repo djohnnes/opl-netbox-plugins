@@ -8,190 +8,253 @@
 
 The Model Context Protocol (MCP) is the common way for AI agents to call tools. Organisations now run many MCP servers: some started on a laptop or in a container (reached over standard input and output), some hosted and reached over HTTP. Nobody can answer the basic questions: *which MCP servers exist, who owns them, where do they run, which backend systems can they reach, how do clients authenticate to them, and which version is deployed?* A security team asking "which servers can write to production?" must today search chat threads and repositories.
 
-The official MCP Registry is the natural home for server descriptions, but it is the wrong place for an internal estate. It is "the official centralized metadata repository for publicly accessible MCP servers", it "**does not** support private servers", and its codebase "is **not** designed for self-hosting". For private servers it recommends that operators "host your own private MCP registry and add them there". This plugin makes NetBox that private record. It uses the registry's own `server.json` format for the description of a server, and adds what only an infrastructure source of truth knows: the host, the network path, the site, the tenant, the owner, the exposed systems and the authentication mode.
+The official MCP Registry is the natural home for server descriptions, but it is the wrong place for an internal estate. It "**does not** support private servers", and its operators advise keeping those in a private registry. This plugin makes NetBox that private record. It uses the registry's own `server.json` format for the description of a server, and adds what only an infrastructure source of truth knows: the host, the network path, the site, the tenant, the owner, the exposed systems and the authentication mode.
 
 ## Standards
 
-Dates are those of the pages read on 21 December 2026.
-
-- **MCP Registry `server.json`**, schema `https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json` (read for every constraint below). The registry "is currently in preview. Breaking changes or data resets may occur before general availability." The registry's `about` page links the `draft` schema in its GitHub repository; for the fields this plugin models, the draft differs from 2025-12-11 only in adding `cargo` to the `registryType` examples and a 255-character limit on a package's `version`. The plugin stores the schema version of each record.
-- **MCP Registry package types guide**: the supported registries and `registryType` values `npm`, `pypi`, `nuget`, `cargo`, `oci`, `mcpb`; `fileSha256` "MUST" be present for MCPB packages; an OCI package names its tag or digest inside `identifier`.
-- **MCP specification, revision 2026-07-28** (the newest; authorization page and changelog read 21 December 2026):
-  - "Authorization is **OPTIONAL** for MCP implementations"; implementations using an STDIO transport "SHOULD NOT follow this specification, and instead retrieve credentials from the environment";
-  - it is based on the OAuth 2.1 draft `draft-ietf-oauth-v2-1-13`; MCP servers "MUST implement OAuth 2.0 Protected Resource Metadata (RFC9728)"; clients MUST send the RFC 8707 `resource` parameter, set to the server's canonical URI, in authorization and token requests; servers MUST validate that tokens were issued for them as audience and "MUST NOT accept or transit any other tokens";
-  - authorization servers SHOULD include the RFC 9207 `iss` parameter;
-  - Dynamic Client Registration (RFC 7591) is deprecated in favour of Client ID Metadata Documents, which clients and authorization servers SHOULD support;
-  - the revision removes protocol sessions and the `initialize` handshake (MCP is stateless) and adds `server/discover`, which servers MUST implement;
-  - the HTTP+SSE transport is reclassified as Deprecated; migrate to Streamable HTTP.
-- **RFC 8707** (February 2020), Section 2: the `resource` value "MUST be an absolute URI", "MUST NOT include a fragment component" and "SHOULD NOT include a query component".
-- **MCP tools specification** (2025-11-25; not checked again): clients must treat tool annotations as untrusted unless the server is trusted. The annotation names (for example `readOnlyHint`) were not checked in a schema file (open question Q1) and are not modelled.
-- **NetBox 4.7.6** (code read in the NetBox 4.7.6 source, paths relative to the `netbox/` folder of the source tree):
-  - plugin models extend `NetBoxModel` (`netbox/models/__init__.py:134`);
-  - contact assignments need `ContactsMixin` on the model (`netbox/models/features.py:423`); a `tenancy.ContactAssignment` holds the object through a ContentType and `object_id` and has a `role` (`tenancy/models/contacts.py:130-145`);
-  - `ipam.Service` takes its parent through `parent_object_type` and `parent_object_id` (`ipam/models/services.py:162-171`), limited to `dcim.Device`, `ipam.FHRPGroup` and `virtualization.VirtualMachine` (`ipam/constants.py:85-89`), and has no tenant field;
-  - NetBox's own `PrimaryModel` adds a field named `owner` (FK to `users.Owner`, `netbox/models/mixins.py:15-25`); the plugin therefore names no field `owner`.
-  - Other core models used: `dcim.Site`, `ipam.IPAddress`, `virtualization.Cluster`, `tenancy.Tenant`, `tenancy.Contact`.
+- **MCP Registry `server.json`**, schema 2025-12-11. Every field marked *(schema)* below comes from it. The schemas 2025-10-11 and 2025-10-17 have the same fields; they differ only in the check of transport URLs and in not defining the `variables` of a remote. The unreleased draft also allows a URL that begins with a variable, limits a package version to 255 characters and adds `cargo` to the examples.
+- **MCP Registry package types**: `npm`, `pypi`, `nuget`, `cargo`, `oci` and `mcpb`. An MCPB package must carry `fileSha256`; an OCI package names its tag or digest inside `identifier`.
+- **MCP Registry REST API v0.1**: reading needs no authentication. The plugin only reads. Other registries may implement the same interface.
+- **MCP specification, revision 2026-07-28**:
+  - authorization is optional; an implementation on the stdio transport SHOULD NOT follow the authorization specification and takes its credentials from the environment;
+  - an HTTP server with authorization MUST implement OAuth 2.0 Protected Resource Metadata (RFC 9728), and clients MUST send the RFC 8707 `resource` parameter holding the server's canonical URI;
+  - the HTTP+SSE transport is Deprecated in favour of Streamable HTTP;
+  - tool annotations (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) are hints, which clients MUST consider untrusted unless they come from a trusted server.
+- **RFC 8707 §2**: the `resource` value is an absolute URI without a fragment and SHOULD NOT have a query. **RFC 9728 §1.2**: a protected resource's identifier uses the `https` scheme.
 
 ## Data model
 
-All models extend `NetBoxModel`; `McpServer` and `McpDeployment` also use `ContactsMixin`. Every generic relation is a `ContentType` foreign key plus a positive big integer object id. Fields marked *(schema)* mirror the 2025-12-11 `server.json` schema, so a record can be exported and validated; JSON names are given where they differ. Fields marked *(plugin)* are the plugin's own and are never written to an exported `server.json`.
+The plugin has nine models. All extend `NetBoxModel`; `McpServer` and `McpDeployment` also use `ContactsMixin`. A field is optional and empty by default unless the text says otherwise. Text fields without a stated length have no limit. Fields marked *(schema)* are written to an exported `server.json`; the JSON name is given where it differs. All other fields are the plugin's own and are never exported.
 
-**McpServer**: one description of one server version.
+### Server description
 
-- `name` *(schema)*: required, 3 to 200 characters, pattern `^[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+$` (so exactly one slash). The registry's names "follow a reverse DNS format (like `io.github.username/server` or `com.example/server`)" enforced by namespace verification when publishing; the schema pattern does not itself require reverse-DNS form.
-- `title` *(schema)*: optional, 1 to 100 characters.
+**McpServer**: one version of one server. (`name`, `version`) is unique.
+
+- `name` *(schema)*: required, 3 to 200 characters.
+- `version` *(schema)*: required, 1 to 255 characters.
+- `title` *(schema)*: 1 to 100 characters.
 - `description` *(schema)*: required, 1 to 100 characters.
-- `version` *(schema)*: required, at most 255 characters, no pattern in the schema; the schema's description rejects version ranges, which the plugin enforces (rule 2).
-- `repository_url`, `repository_source`, `repository_subfolder`, `repository_id` *(schema `repository`)*: optional object; when present, `url` (a URI) and `source` are required.
-- `website_url` *(schema `websiteUrl`)*: optional URI.
-- `registry_meta` *(schema `_meta`)*: optional JSON object. The schema defines only the key `io.modelcontextprotocol.registry/publisher-provided` (an open object). Whether other keys must be reverse-DNS namespaced is not stated in the schema (open question Q2).
-- `schema_version` *(plugin)*: the `$schema` date the record was last validated against (for example `2025-12-11`).
-- `origin` *(plugin)*: choice `internal` (made here) or `mirrored` (copied from a public registry).
-- `source_url` *(plugin)*: for mirrored records, the registry entry it came from.
-- `status` *(plugin)*: choice `planned`, `active`, `deprecated`, `retired`.
-- `is_current` *(plugin)*: boolean.
-- `tenant`: optional FK to `tenancy.Tenant`.
-- Contacts: through NetBox contact assignments; the role that counts as owner is named by the plugin setting `OWNER_CONTACT_ROLE` (default slug `owner`).
-- `supported_protocol_revisions` *(plugin)*: list of MCP revision dates the server states it supports (for example `2025-11-25`, `2026-07-28`).
-- `data_sensitivity` *(plugin)*: choice from the operator's own scale (plugin setting), the highest classification of data the server can return.
+- `repository_url`, `repository_source`, `repository_subfolder`, `repository_id` *(schema `repository`)*: URL and source are set together; the other two need them.
+- `website_url` *(schema `websiteUrl`)*: absolute URI.
+- `icons` *(schema)*: JSON list, default empty, checked against the schema's `Icon` definition. The pages show the addresses as text and do not load the images.
+- `registry_meta` *(schema `_meta`)*: JSON object, default empty. The keys are not checked.
+- `schema_version`: `2025-10-11`, `2025-10-17` or `2025-12-11` (default); the version named by the imported document. It is read-only.
+- `origin`: required; `internal` (default) or `mirrored` (copied from a registry).
+- `source_url`: URL of the registry entry, for mirrored records.
+- `registry_status`: `active`, `deprecated` or `deleted`, the status given by the registry. It is read-only and set only by the mirror job.
+- `status`: required; `planned` (default), `active`, `deprecated` or `retired`. This is the operator's own status.
+- `is_current`: boolean, default false.
+- `tenant`: FK to `tenancy.Tenant`.
+- `supported_protocol_revisions`: list of MCP revision dates in the form `YYYY-MM-DD`, default empty. Only the form is checked, so that a new revision needs no change to the plugin.
+- `data_sensitivity`: the highest classification of data the server can return, one of the values of the setting `DATA_SENSITIVITY_LEVELS`.
 
 **McpPackage** *(schema `packages[]`)*: a way to run the server locally.
 
-- `server`: FK (CASCADE).
-- `registry_type` *(`registryType`)*: required. The schema accepts any string; the plugin offers `npm`, `pypi`, `nuget`, `cargo`, `oci`, `mcpb` (the package types guide) and `other`.
-- `registry_base_url` *(`registryBaseUrl`)*: optional URI.
-- `identifier`: required (a package name, an OCI reference `registry/namespace/repository:tag`, or for MCPB a download URL).
-- `version`: optional; when set, at least 1 character, not `latest` (schema) and not a range (plugin, after the schema's description).
+- `server`: required FK to `McpServer`; deleted with it.
+- `registry_type` *(`registryType`)*: required text, at most 50 characters. The form suggests the six types above and accepts any other, as the schema does.
+- `registry_base_url` *(`registryBaseUrl`)*: absolute URI.
+- `identifier`: required text: a package name, an OCI reference, or a download URL for MCPB.
+- `version`: 1 to 255 characters.
 - `transport_type`: required; `stdio`, `streamable-http` or `sse`.
-- `transport_url`: required for `streamable-http` and `sse`, pattern `^https?://[^\s]+$`; empty for `stdio` (the schema's stdio transport has only `type`).
-- `runtime_hint` *(`runtimeHint`)*: optional text; the schema's examples are `npx`, `uvx`, `docker`, `dnx`.
-- `runtime_arguments`, `package_arguments`: JSON lists of arguments. Each is `positional` (needs `value` or `valueHint`) or `named` (needs `name`, such as `--port`), with `isRepeated` and the input fields below. Validated against the schema's `Argument` definition, not modelled as rows.
-- `file_sha256` *(`fileSha256`)*: pattern `^[a-f0-9]{64}$`; required by the plugin for `mcpb`, as the package types guide requires.
+- `transport_url`: text, for the two HTTP transports.
+- `runtime_hint` *(`runtimeHint`)*: text, for example `npx`, `uvx`, `docker` or `dnx`.
+- `runtime_arguments`, `package_arguments` *(`runtimeArguments`, `packageArguments`)*: JSON lists, default empty, checked against the schema's `Argument` definition.
+- `file_sha256` *(`fileSha256`)*: 64 lower-case hexadecimal digits.
 
 **McpRemote** *(schema `remotes[]`)*: a hosted endpoint of the server.
 
-- `server`: FK (CASCADE).
-- `type`: required; `streamable-http` or `sse` (the schema allows no other).
-- `url`: required; may contain `{variable}` placeholders. Whether a remote's URL carries the same `^https?://` pattern as a package transport's was not read in the schema (open question Q3); the plugin applies it.
-- `variables`: JSON map of template variables, each an input as below.
+- `server`: required FK to `McpServer`; deleted with it.
+- `type`: required; `streamable-http` or `sse`.
+- `url`: required text; may contain `{variable}` placeholders.
+- `variables`: JSON object, default empty, each value checked against the schema's `Input` definition.
 
-**McpInput** *(schema `environmentVariables[]` and `headers[]`, the `KeyValueInput` type)*: an environment variable of a package, or a header of a remote or of a package whose transport is HTTP.
+**McpInput** *(schema `environmentVariables[]` and `headers[]`)*: an environment variable of a package, or a header of a remote or of a package with an HTTP transport.
 
-- `package` or `remote`: exactly one FK is set.
-- `kind`: choice `environment_variable` or `header`.
-- `name`: required.
-- `description`, `is_required` (default false), `is_secret` (default false), `default`, `value`, `choices` (list of strings), `placeholder`, `format` (choice `string`, `number`, `boolean`, `filepath`; default `string`), `variables` (JSON).
-- `secret_reference` *(plugin)*: the **name** of a secret in the operator's vault or secret manager. The plugin never stores a secret value.
+- `package`, `remote`: FKs to `McpPackage` and `McpRemote`; exactly one is set, and the input is deleted with it.
+- `kind`: required; `environment_variable` or `header`.
+- `name`: required text.
+- `description`, `default`, `value`, `placeholder`: text.
+- `is_required`, `is_secret` *(`isRequired`, `isSecret`)*: booleans, default false.
+- `format`: required; `string` (default), `number`, `boolean` or `filepath`.
+- `choices`: list of strings, default empty.
+- `variables`: JSON object, default empty, each value checked against the schema's `Input` definition.
 
-**McpDeployment** *(plugin)*: where one server version really runs.
+The schema sets no uniqueness for packages, remotes and inputs, so the plugin sets none. They are exported in the order in which they were created.
 
-- `server`: FK (PROTECT); optional `package` or `remote` FK it realises, which must belong to the same server.
-- `environment`: choice `development`, `test`, `production`.
-- `status`: choice `planned`, `running`, `stopped`, `retired`.
-- `site`: optional FK to `dcim.Site`.
-- `cluster`: optional FK to `virtualization.Cluster`.
-- `service`: optional FK to `ipam.Service`, the listening endpoint; its parent is a device, VM or FHRP group and its addresses are `ipam.IPAddress` rows, so the network path is a NetBox fact.
-- `endpoint_url`: optional URL clients use.
-- `tenant`: optional FK; owner through contact assignments as on the server.
-- `auth_mode`: choice `none`, `oauth`, `static_credential_header`, `mutual_tls`, `network_restricted_only`, `stdio_local`, `other`. The names are the plugin's own, not MCP terms.
-- `resource_identifier`: the canonical URI clients put in the RFC 8707 `resource` parameter; required for `oauth`.
-- `protected_resource_metadata_url`: the RFC 9728 metadata URL; required for `oauth`.
-- `authorization_server_issuer`: optional URL.
-- `risk_accepted_by` (text), `risk_accepted_on` (date), `risk_reason` (text): together the recorded acceptance rule 8 asks for.
-- `last_verified`: optional date, set by an import or by hand.
+**McpTool**: a tool the server version offers. Tools are not part of `server.json`; they are entered by hand, by CSV import or through the API.
 
-**McpExposedSystem** *(plugin)*: a backend the deployment can reach.
+- `server`: required FK to `McpServer`; deleted with it.
+- `name`: required, 1 to 128 characters, unique per server, case-sensitive.
+- `title`, `description`: text.
+- `read_only_hint`, `destructive_hint`, `idempotent_hint`, `open_world_hint`: optional booleans; empty means that the server does not state the hint. The page labels them as the server's own claim, and no rule reads them.
 
-- `deployment`: FK (CASCADE).
-- `name`; `kind`: choice `database`, `api`, `file_store`, `saas`, `infrastructure_controller`, `other`.
-- `access_level`: choice `read`, `write`, `administer`.
-- `target_type` (FK to `ContentType`, limited to `dcim.device`, `virtualization.virtualmachine`, `ipam.service`, `virtualization.cluster`) and `target_id`: optional generic relation.
+### Operation
 
-**McpToolGrant** *(plugin, later)*: links a server to an agent record of the agent authority registry (OPL-06, `netbox-agent-registry`), naming the tools that agent may call. Tool names are free text; annotation hints are not modelled.
+**McpDeployment**: where one server version really runs.
+
+- `name`: required, at most 100 characters, unique.
+- `server`: required FK to `McpServer`, `PROTECT`: the server cannot be deleted while it is used.
+- `package`, `remote`: FKs to `McpPackage` and `McpRemote`, at most one set, both `PROTECT`.
+- `environment`: required; `development`, `test` or `production`.
+- `status`: required; `planned` (default), `running`, `stopped` or `retired`.
+- `device`, `virtual_machine`: FKs to `dcim.Device` and `virtualization.VirtualMachine`, at most one set: the host the server runs on.
+- `cluster`: FK to `virtualization.Cluster`, for a server that runs on a container platform.
+- `service`: FK to `ipam.Service`, the listening endpoint.
+- `site`: FK to `dcim.Site`. `tenant`: FK to `tenancy.Tenant`.
+- `endpoint_url`: the `http` or `https` URL clients use, without placeholders, user name or password.
+- `auth_mode`: required; `none`, `oauth`, `static_credential_header`, `mutual_tls`, `network_restricted_only`, `stdio_local` or `other`. The names are the plugin's own, not MCP terms.
+- `resource_identifier`: the canonical URI clients send as the RFC 8707 `resource` parameter.
+- `protected_resource_metadata_url`: the RFC 9728 metadata URL.
+- `authorization_server_issuer`: URL.
+- `risk_accepted_by` (at most 100 characters), `risk_accepted_on` (date), `risk_reason` (text): set together.
+- `last_verified`: date, set by hand or through the API.
+
+The **effective tenant** and **effective site** are the deployment's own, or, when that field is empty, those of its host or, without a host, of the service's parent device or VM.
+
+**McpSecretReference**: where a deployment gets one secret from. It belongs to the deployment because test and production use different secrets.
+
+- `deployment`: required FK to `McpDeployment`; deleted with it.
+- `input_name`: required text, unique per deployment.
+- `reference`: required, at most 255 characters: the name or path of the secret in the operator's vault. It is not a place for the secret itself, but the plugin can refuse only what rule 7 recognises.
+
+**McpExposedSystem**: a backend the deployment can reach.
+
+- `deployment`: required FK to `McpDeployment`; deleted with it.
+- `name`: required, at most 100 characters, unique per deployment.
+- `kind`: required; `database`, `api`, `file_store`, `saas`, `infrastructure_controller` or `other`.
+- `access_level`: required; `read`, `write` or `administer`.
+- `device`, `virtual_machine`, `service`, `cluster`: FKs to the core models, at most one set. They are `SET_NULL`: when that object is deleted, the field is emptied and the record stays.
+
+**McpToolGrant**: records that an agent is meant to call a tool. It documents an intention; it enforces nothing.
+
+- `tool`: required FK to `McpTool`; deleted with it.
+- `agent_reference`: required, at most 100 characters; unique per tool. With the agent authority registry (OPL-06) installed, it is the slug of an agent there, and the page links to the agent. A slug that is not found is a warning. Without OPL-06 it is free text.
+
+A grant belongs to a tool of one server version. A new version needs its own tools and grants, because its tools may differ.
+
+### Settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `OWNER_CONTACT_ROLE` | `owner` | slug of the contact role that counts as owner |
+| `INTERNAL_NAMESPACES` | empty list | namespaces allowed for internal servers; empty means not checked |
+| `DATA_SENSITIVITY_LEVELS` | `public`, `internal`, `confidential`, `restricted` | the operator's classification scale |
+| `VERIFICATION_MAX_AGE_DAYS` | 180 | age at which a deployment counts as not verified |
+| `MIRROR_ENABLED` | false | whether the mirror job runs |
+| `MIRROR_BASE_URL` | `https://registry.modelcontextprotocol.io` | registry to read |
+| `MIRROR_SERVERS` | empty list | full names of the servers to mirror |
+| `MIRROR_INTERVAL_MINUTES` | 1440 | interval of the job, at least 60 |
+| `MIRROR_USER` | empty | NetBox user under whose name the job writes; required when the job is enabled |
+| `MIRROR_ALLOWED_PREFIXES` | empty list | non-public prefixes the job may connect to |
+| `MIRROR_CA_BUNDLE` | empty | path of a CA file for a private registry |
 
 ## Rules enforced on save
 
-Each rule is raised in the model's `clean()` so the form, REST API and CSV import give the same refusal.
+The rules sit in each model's `clean()`, so the UI form, CSV import and the REST API refuse the same input. Where a rule is checked elsewhere, it says so.
 
-1. **Name format.** `McpServer.name` is 3 to 200 characters and matches `^[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+$`.
-2. **Text lengths and versions.** `description` is 1 to 100 characters; `title`, when set, 1 to 100; `version` at most 255 characters and not a range. A range is a version containing any of `^`, `~`, `>`, `<`, `=`, `*`, a space, or an `x`/`X` component (the schema description's examples `^1.2.3`, `~1.2.3`, `>=1.2.3`, `1.x`, `1.*`).
-3. **Unique version.** (`name`, `version`) is unique. At most one record per `name` has `is_current = true`.
-4. **Internal namespaces.** An `internal` record's namespace (the part before the slash) is one of the namespaces in the plugin setting `INTERNAL_NAMESPACES`. A `mirrored` record has `source_url`. Reason: the registry's namespace verification does not apply to private servers, so the operator decides what counts as theirs. This is plugin policy, not the schema's. Whether internal servers should use reverse-DNS namespaces of the operator's domain, and who owns the `INTERNAL_NAMESPACES` list, are open (open question Q4).
-5. **Package completeness.** `registry_type`, `identifier` and `transport_type` are set; `version`, when set, is not `latest` and not a range (as rule 2); `file_sha256` is set for `mcpb` and always matches `^[a-f0-9]{64}$` when set.
-6. **Transport and URL.** `streamable-http` and `sse` need a URL matching `^https?://[^\s]+$` (`transport_url` on a package, `url` on a remote; open question Q3 for the remote); `stdio` has none. Every `{variable}` in a URL is declared in `variables` (plugin rule). A header input belongs to a remote or to a package with an HTTP transport; an environment variable belongs to a package.
-7. **Secrets are references.** An input with `is_secret = true` has empty `default`, `value` and `choices`; it needs `secret_reference` before a deployment that uses its package or remote has status `running`. Any text field of an input that matches the plugin's secret patterns (private-key blocks, long high-entropy strings after a credential-like name) is refused. The patterns are plugin policy and can miss a short, low-entropy secret.
-8. **Authentication is declared.** A `production` deployment reachable over a network (it has a `service`, or an `endpoint_url` whose host is not a loopback address) cannot have `auth_mode = none` unless `risk_accepted_by`, `risk_accepted_on` and `risk_reason` are all set. Reason: MCP leaves authorization optional, so an unauthenticated server is legal but must be a recorded decision. `stdio_local` is allowed only for a deployment whose package transport is `stdio`, and then `endpoint_url` and `service` are empty; this follows the specification's "SHOULD NOT" for STDIO.
-9. **OAuth records its audience.** `auth_mode = oauth` requires `resource_identifier` and `protected_resource_metadata_url`. The identifier is an absolute URI without a fragment (RFC 8707 §2; a query is allowed but shown as a warning on the page, since the RFC says SHOULD NOT). The metadata URL uses `https` (plugin policy).
-10. **Production is accountable.** A `production` deployment has a tenant, a contact assignment with the `OWNER_CONTACT_ROLE` role, a site, and a service or an endpoint URL. Because contact assignments are saved after the deployment, this rule is checked when the status is set to `running`, and a running production deployment's last owner assignment cannot be removed.
-11. **Consistency with NetBox.** When a deployment has a `service` whose parent is a device or VM: `site`, when set, equals the parent's site and `tenant`, when set, equals the parent's tenant (where the parent has them); a `running` deployment's service parent does not have status `decommissioning` or `offline` (choice values in `dcim/choices.py` and `virtualization/choices.py`), checked at save only. A parent that is an FHRP group is not judged.
-12. **Retirement.** A server with status `retired` has no deployment with status `planned` or `running`.
-13. **Schema validity on import.** An imported `server.json` validates against the stored schema of the version its `$schema` names; an unknown schema version is refused with the list of known ones. The record keeps `schema_version`.
-14. **Round trip.** Export of a server produces a `server.json` that validates against its own schema version and contains no plugin-only field.
+**Description**
+
+1. `name` matches `^[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+$`, so it has exactly one slash. The schema describes the name as reverse-DNS but its pattern does not require it; neither does the plugin.
+2. A server or package `version` is not a range. A range contains `^`, `~`, `>`, `<`, `=`, `*`, `|` or white space, or has a dot-separated part that is only `x` or `X`. A package version is also not `latest`.
+3. At most one version of a name has `is_current` set. Setting a second one is refused; the action "Make current" moves the mark in one transaction.
+4. When `INTERNAL_NAMESPACES` is not empty, the part before the slash of an `internal` server is in that list. A `mirrored` server has a `source_url`. A change of the setting is applied at the next save of a record.
+5. A package of type `mcpb` has a `file_sha256`.
+6. A package with an HTTP transport, and every remote, has a URL that matches `^https?://[^\s]+$`; a `stdio` package has none. A header belongs to a remote or to a package with an HTTP transport, and an environment variable to a package. A package that has headers cannot be changed to `stdio`.
+7. Secrets are refused where their marking or their form shows them. A secret in another field, or one that is not marked, is not found.
+   - In an input or argument marked as secret, `default` and `choices` are empty. `value` is empty or a template: one or more `{variable}` placeholders, separated by nothing, a colon or a space, optionally after one word of at most 20 letters or hyphens and a space. `Bearer {token}` and `Basic {user}:{password}` are templates.
+   - In every variable below such an input or argument, marked or not, and in every other variable marked as secret, `default`, `choices` and `value` are empty.
+   - No URL field has a user name or password. This also covers the address of an icon and a package identifier that contains `://`. A query parameter named `key`, `api_key`, `token`, `access_token`, `secret` or `password`, in any letter case, is empty or a placeholder.
+   - A text that contains `-----BEGIN` followed by `PRIVATE KEY-----` is refused in every text and JSON field of the plugin.
+
+**Deployment**
+
+8. The package or remote belongs to the deployment's server, and cannot move to another server while it is used. `stdio_local` needs a package with the `stdio` transport, and `service` and `endpoint_url` are then empty. The transport of such a package cannot be changed while the deployment exists.
+9. A `production` deployment with `auth_mode` `none` that is reachable over a network needs the three risk fields. Reachable means that it has a service, or an endpoint URL whose host is not `localhost`, a name ending in `.localhost`, or an address in `127.0.0.0/8` or `::1`. MCP leaves authorization optional, so such a server is allowed but must be a recorded decision.
+10. `oauth` needs `resource_identifier` and `protected_resource_metadata_url`. Both are absolute `https` URLs, and the identifier has no fragment.
+11. A deployment can be `running` only when:
+    - its server is not `retired`;
+    - every secret of its package or remote has an `McpSecretReference` under the same name. These names are needed: for an input or argument marked as secret and without `value`, its own name (for an argument, its `name` or `valueHint`); for one with a template, the name of each placeholder; and the name of every other variable marked as secret. Secrets of the same name share one reference;
+    - in `production`, it has an effective tenant, an effective site, a contact assignment with the owner role, and a service or an endpoint URL. A `stdio_local` deployment needs a device, a VM or a cluster instead of the last item.
+
+    A deployment is therefore created as `planned`, completed, and then set to `running`.
+12. When a deployment has a host and a service whose parent is a device or VM, that parent is the host. A `site` or `tenant` that is set equals the one of the host, or without a host of the service's parent, where that object has one. A service whose parent is an FHRP group is not compared.
+13. A `running` deployment is not on a host, or a service of a host, with status `decommissioning` or `offline`.
+14. A server cannot be set to `retired` while it has a deployment that is `planned` or `running`, and a retired server takes no such deployment.
+
+**Changes to rows a running deployment depends on.** These are refused with a message that names the deployment, by signal receivers:
+
+- the deletion of the last owner assignment of a running production deployment, or a change of its role or of the object it points to;
+- the deletion or renaming of a secret reference that rule 11 needs, or its move to another deployment.
+
+Neither receiver blocks the deletion of the deployment itself, which removes its assignments and secret references with it: for a deletion they act only when it started from the assignments or references (the signal's `origin`). The owner check runs on `post_delete`, inside the transaction, and looks for an owner that is left. On `pre_delete`, two owners deleted together would each still see the other.
+
+**Warnings.** These are shown on the object's page and are never refused:
+
+- a `{variable}` in a URL that is not declared. For a remote, the names come from its `variables`; for a package, from the `valueHint` or `name` of its arguments and from its environment variables, as the schema says;
+- a secret marked after the deployment started that has no reference;
+- a value, default or choice of at least 20 characters without white space or placeholder, in an input whose name contains `key`, `token`, `secret`, `password`, `credential`, `cookie` or `authorization` and that is not marked as secret;
+- a `placeholder` text with 20 or more characters without white space in an input marked as secret. It is not refused, because the schema means this field for examples, and an example can look like a secret;
+- a resource identifier with a query (RFC 8707 says SHOULD NOT);
+- a deployment that no longer satisfies rule 12 or 13, because its host, service or site was changed in NetBox afterwards;
+- a classification that is no longer in `DATA_SENSITIVITY_LEVELS`;
+- a tool name with characters other than ASCII letters, digits, `_`, `-` and `.`.
+
+A device, VM, cluster, service, site or tenant that a server or deployment uses cannot be deleted while it is used. These foreign keys are `PROTECT`, also where they are optional; no receiver is involved.
 
 ## UI, API and integrations
 
-- **Server page**: description, packages, remotes, deployments with their service, site and tenant, exposed systems, and the validation state of the `server.json`.
-- **Tabs**: an "MCP servers" tab on `dcim.Device` and `virtualization.VirtualMachine` (through their services), `dcim.Site` and `tenancy.Tenant`.
-- **Import and export**: `server.json` import (file or paste) and export. *(Later)* a mirror command that reads a registry listing through the registry's REST API and creates or updates `mirrored` records; whether public registry mirroring is wanted early is open (open question Q5). Publishing to the public registry is **not** done by the plugin; export produces the file the registry's publisher tool takes, only for servers the operator has chosen to make public.
-- **Reports** *(later)*: servers without owner, production deployments with `auth_mode = none`, deployments using the deprecated `sse` transport, servers reaching `write` or `administer` systems, deployments not verified for a set number of days (a plugin setting).
-- **REST and GraphQL**: all models, nested brief objects, filters by tenant, status, site, auth mode, access level, registry type; a REST action that validates a posted `server.json` without saving it.
-- **Search and menu**: search index on name, title, identifier and endpoint URL; one menu group.
-- **Not done**: the plugin does not run, probe or proxy MCP servers, does not call their tools, and does not store tokens or secret values.
+- **Standard views:** list, detail, add, edit, CSV import, bulk edit and bulk delete for every model, with REST and GraphQL. Filters cover every choice field, tenant, site, registry type and whether an owner is assigned. The search index covers server name and title, package identifier, deployment name and endpoint URL.
+- **Server page:** description, packages, remotes, inputs, tools with their grants, and deployments.
+- **Tabs:** "MCP servers" on `dcim.Device`, `virtualization.VirtualMachine`, `dcim.Site` and `tenancy.Tenant`. It lists the deployments on that host or through its services, or with that effective site or tenant.
+- **Import:** a form (paste or file) and a REST action.
+  - Input: one `server.json`, the `origin`, and for a mirrored record the `source_url`.
+  - The document names one of the three known schemas in `$schema`; without `$schema` it is taken as 2025-12-11. It is checked against the named schema and then against 2025-12-11.
+  - Output: a new server with status `planned`, not current, with its packages, remotes and inputs, created in one transaction. Fields the schema does not define are dropped, and the result lists them.
+  - Refused: a document larger than 131,072 bytes in compact form (the public registry's own limit), an unknown schema version (the known ones are listed), a schema error, a broken rule, and a name and version that already exist. Every error names the JSON path and the rule, never the refused value; the same holds for the job log. Nothing is saved.
+- **Validate:** a REST action that takes the same input as the import, runs the same checks and saves nothing. It answers with `valid`, `errors` and `warnings`, each entry holding a path and a message.
+- **Export:** a button and a REST action that return the `server.json` of a server, always in schema 2025-12-11. The result is checked against the schema before it is returned; an error is shown instead of an invalid file. The plugin does not publish to a registry.
+- **Findings page:** six lists, each also available as a REST filter: running deployments without owner; production deployments with `auth_mode` `none`; packages and remotes with the deprecated `sse` transport; deployments that reach a system with `write` or `administer`; running deployments whose `last_verified` is empty or older than `VERIFICATION_MAX_AGE_DAYS`; mirrored servers that the registry marks `deprecated` or `deleted` and that still have a running deployment.
+- **Mirror job:** a system job that is registered only when `MIRROR_ENABLED` is set. It also reads the setting when it starts and ends without a request when it is false, because NetBox keeps repeating a job that is already scheduled.
+  - For each name in `MIRROR_SERVERS` it reads `/v0.1/servers/{name}/versions/latest`, with name and version URL-encoded here and below. The document is in the field `server` of the answer. A version that NetBox does not have is imported as `mirrored`, by the same checks as the import. It never becomes current by itself.
+  - For each mirrored version of these names it reads `/v0.1/servers/{name}/versions/{version}?include_deleted=true` and updates `registry_status` from `status` under `_meta` and `io.modelcontextprotocol.registry/official`. A registry that does not send it leaves the field unchanged. Nothing else is changed; a description that differs from the stored one is written to the job log.
+  - A name that is not found, a refused document or a failed request is logged, and the job goes on with the next one.
+  - The job has a time limit of its own of 60 minutes, set by overriding `enqueue()`, because NetBox's default is 300 seconds. It starts no request after 50 minutes. Names and versions are each taken in random order, so that a run that ends early does not always leave out the same ones. The job log says how many were left out.
+  - The job writes under `MIRROR_USER` and inside NetBox's event tracking, so that the change log and event rules work. Without a valid user it fails with a message.
 
-## First version and later
+**Limits of the mirror job's requests:**
 
-**First version:** `McpServer`, `McpPackage`, `McpRemote`, `McpInput`, `McpDeployment`, `McpExposedSystem`; rules 1 to 14; `server.json` import, export and the validate action for schema 2025-12-11; the device, VM and site tabs.
+- Off by default. The address comes only from the configuration file, never from a form or a record.
+- `https` only, with certificate check. A base URL with a user name, a password, a query or a fragment is refused.
+- The host name is resolved once, every returned address is checked, and the connection goes to a checked address. Loopback, link-local, multicast, unspecified and reserved addresses are always refused. Private and other non-public addresses are refused unless they lie in `MIRROR_ALLOWED_PREFIXES`. One refused address refuses the request. An IPv6 address that contains an IPv4 address is judged by both.
+- Redirects are not followed. Proxy settings are not used, because a proxy would resolve the name itself.
+- At most 512 KiB per response, counted while reading and without content compression; 5 seconds to connect and 30 seconds in total per request; one request at a time.
+- `GET` only, without credentials or cookies.
 
-**Later:** registry mirroring; icons; the reports; the tool-grant link to the agent authority registry (OPL-06, `netbox-agent-registry`), whose timing depends on that plugin (open question Q6); further schema versions as the registry publishes them; tool annotations once their names are checked (open question Q1).
+The plugin does not run, probe or proxy MCP servers and does not call their tools.
 
 ## Design risks
 
-1. **Registry in preview.** The registry warns of breaking changes or data resets before general availability. The schema date is stored per record, old schema files stay in the plugin, and importers accept only known versions. The draft schema already differs from 2025-12-11 in small ways (see Standards).
-2. **Schema looser than the registry.** The 2025-12-11 schema accepts any `registryType` string, any `version` text and names without reverse-DNS form. The registry's further checks (namespace verification, MCPB URLs containing "mcp", OCI annotations) happen at publish time. Exports of records that use `other` or an internal namespace validate against the schema but will be refused by the public registry.
-3. **Deprecated transport.** The registry schema still accepts `sse`, while MCP 2026-07-28 marks HTTP+SSE as Deprecated. The plugin records it and lists it in a report rather than refusing it, since existing servers use it.
-4. **Overlap with NetBox Labs.** Labs' Platform MCP server runs inside NetBox Enterprise at `/mcp`, authenticates with the user's v2 API token and queries any object type, including plugin models (from Labs' documentation, which has not been checked again; open question Q7). The documentation read describes no inventory of MCP servers or agents. Risk: Labs may add one; the plugin's use of the registry's open format keeps migration cheap. Direction matters: Labs' server lets agents read NetBox; this plugin records servers that agents use.
-5. **Overlap with other projects.** `netbox-ai` (README read 21 December 2026: AGPL-3.0, NetBox 4.6) mentions no MCP object. The `netbox-mcp` project is described as intent only with no models; its contents have not been read (open question Q8). No code should be copied across licences. Absence is shown by reading READMEs only.
-6. **Agent gateways.** Gateways such as agentgateway may keep their own server registries (not read; open question Q9). If the operator uses one, this plugin must either mirror it or declare itself the master; two masters drift.
-7. **Secrets in the wrong place.** The heuristic of rule 7 is weak by nature. Defence in depth: no field is meant to hold a secret value; secret scanning of NetBox's database dumps and change log is the operator's task.
-8. **Truth of `auth_mode`.** The mode is declared by a person; the plugin cannot see what the server really does. `last_verified` and an optional external probe (not included) are the only controls.
-9. **Version drift of the protocol.** 2026-07-28 changed lifecycle and authorization details (stateless protocol, `server/discover`, Client ID Metadata Documents). `supported_protocol_revisions` needs updating whenever a new revision appears, and the OAuth 2.1 basis is still an IETF draft.
-10. **Undecided points.** Internal namespaces and the owner of `INTERNAL_NAMESPACES` (Q4), whether public registry mirroring is wanted early (Q5) and whether the tool-grant link should wait for the agent authority registry (Q6) are listed under Open questions.
+- **Registry in preview.** The registry warns of breaking changes before general availability. The three schema files are part of the plugin; a further schema version needs a new release of the plugin.
+- **Schema looser than the public registry.** The public registry also checks namespaces, package ownership and permitted package hosts, and keeps only one key of `_meta`. An exported file can therefore be valid and still be refused there.
+- **Declared, not measured.** Authentication mode, tools and exposed systems are entered by people. `last_verified` shows how old the statement is.
+- **Secrets.** Rule 7 cannot recognise a secret typed into a description, `registry_meta`, an unmarked input or a secret reference. Such a value is stored, enters the change log and, in a schema field, is exported.
+- **Proxy.** The mirror job uses no proxy. An installation that reaches the internet only through a proxy cannot read the public registry; it imports the files by hand.
+- **Two masters.** An operator whose agent gateway or private registry keeps its own list of servers must decide which one leads. The mirror job reads only registries with the MCP Registry API.
+- **Overlap.** Other products may offer an inventory of MCP servers; no comparison was made. How many operators want to mirror public registry entries is not known; the job is therefore off by default.
+- **OAuth basis.** The MCP authorization specification rests on an IETF draft of OAuth 2.1.
 
 ## Sources
 
-- <https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json> (read 21 December 2026)
-- <https://raw.githubusercontent.com/modelcontextprotocol/registry/main/docs/reference/server-json/draft/server.schema.json> (read 21 December 2026)
-- <https://modelcontextprotocol.io/registry/about> (read 21 December 2026)
-- <https://modelcontextprotocol.io/registry/package-types> (read 21 December 2026)
-- <https://raw.githubusercontent.com/modelcontextprotocol/registry/main/docs/reference/server-json/generic-server-json.md> (not checked again; its content has not been checked)
-- <https://github.com/modelcontextprotocol/registry> (preview launch 2025-09-08 and v0.1 API freeze 2025-10-24 as reported by a source that has not been checked again; open question Q10)
-- <https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization> (read 21 December 2026)
-- <https://modelcontextprotocol.io/specification/2026-07-28/changelog> (read 21 December 2026)
-- <https://www.rfc-editor.org/rfc/rfc8707.html> (read 21 December 2026)
-- <https://modelcontextprotocol.io/specification/2025-11-25/server/tools> (not checked again; open question Q1)
-- <https://netboxlabs.com/docs/enterprise/nbe-platform-mcp> (not checked again; open question Q7)
-- The `netbox-ai` project README on GitHub (read 21 December 2026)
-- The `netbox-mcp` project on GitHub (not checked again; open question Q8)
-- NetBox 4.7.6 source: `netbox/models/__init__.py`, `netbox/models/features.py`, `netbox/models/mixins.py`, `tenancy/models/contacts.py`, `ipam/models/services.py`, `ipam/constants.py`, `dcim/choices.py`, `virtualization/choices.py`
+Read on 21 December 2026:
 
-## Open questions
+- MCP Registry: "About" and "Package types" pages.
+- MCP specification 2026-07-28: authorization page and changelog.
+- RFC 8707.
 
-Q1. What are the exact names of the MCP tool annotations (for example `readOnlyHint`)? They have not been checked in a schema file of the tools specification. Until they are, annotations are not modelled and the later annotation support cannot be specified.
+Read on 25 December 2026:
 
-Q2. Must keys inside the `_meta` object of `server.json` other than `io.modelcontextprotocol.registry/publisher-provided` be reverse-DNS namespaced? The schema does not state it; the registry's documentation or schema comments would settle whether `registry_meta` needs a key check.
-
-Q3. Does the schema require the URL of a remote to match `^https?://[^\s]+$`, as it does for a package transport's URL? Reading the `remotes` definition of the schema settles whether rule 6 may apply that pattern to `McpRemote.url` or whether the plugin adds it as its own policy.
-
-Q4. Should internal servers use reverse-DNS namespaces of the operator's domain, and who owns the `INTERNAL_NAMESPACES` list? The answer fixes the default of the setting and how rule 4 is worded for operators.
-
-Q5. Is public registry mirroring wanted in an early release? It is a later item; the answer decides whether `origin = mirrored` and `source_url` need more than a manual import in the first versions.
-
-Q6. Should the `McpToolGrant` link wait for the agent authority registry (OPL-06, `netbox-agent-registry`)? OPL-06 has to define the agent record the grant refers to before the model can be specified.
-
-Q7. What exactly does NetBox Labs' Platform MCP server document, and does it include any inventory of MCP servers or agents? Its documentation has not been checked again; checking again it settles the overlap described in design risk 4.
-
-Q8. Which models, if any, does the `netbox-mcp` project hold? Its contents have not been read; reading its source settles whether it overlaps this plugin.
-
-Q9. Which registries do agent gateways such as agentgateway keep, and in what format? They have not been read; the answer decides whether the plugin should mirror a gateway's registry or declare itself the master.
-
-Q10. When were the MCP Registry's preview launch and v0.1 API freeze (reported as 2025-09-08 and 2025-10-24)? The dates come from a source that has not been checked again; the registry's repository settles them. No field or rule depends on them.
+- MCP Registry `server.json` schemas [2025-12-11](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json), [2025-10-17](https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json) and [2025-10-11](https://static.modelcontextprotocol.io/schemas/2025-10-11/server.schema.json), the draft schema and the schema changelog.
+- [MCP Registry repository](https://github.com/modelcontextprotocol/registry): the generic `server.json` format, the requirements of the official registry, the OpenAPI definition (v0.1), and the "About", "Package types" and "Registry aggregators" pages.
+- MCP specification 2026-07-28: [authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), authorization server discovery, transports, [tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), changelog, and `ToolAnnotations` in the revision's `schema.ts`.
+- [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707.html) §2 and [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728.html) §1.2 and §3.1.
+- NetBox 4.7.6 source: `ipam/models/services.py`, `tenancy/models/contacts.py`, `netbox/jobs.py`, `netbox/settings.py`, `core/models/jobs.py`, `netbox/context_managers.py`, `core/signals.py`.

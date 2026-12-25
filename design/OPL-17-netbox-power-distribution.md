@@ -18,19 +18,20 @@ NetBox core ends upstream at the panel and downstream at a one-to-one cable. Its
 ## Standards
 
 - **Open Compute Project (OCP) specifications**, all on opencompute.org:
-  - *Open Rack V3 Base Specification*, Revision 1.1, 5 March 2024. Section 6.3.1 gives the 48 V busbar as a figure. Section 12.1: IT gear accepts a nominal 51 V DC within 46 V to 52 V, or a nominal 54 V DC within 52 V to 56 V. Section 12.2: the IT gear input connector's power path has a minimum rating of "100A continuous". The text gives no current rating for the busbar itself (open question Q1).
+  - *Open Rack V3 Base Specification*, Revision 1.1, 5 March 2024. Section 6.3.1 gives the 48 V busbar as a figure. Section 12.1: IT gear accepts a nominal 51 V DC within 46 V to 52 V, or a nominal 54 V DC within 52 V to 56 V. Section 12.2: the IT gear input connector's power path has a minimum rating of "100A continuous". The text gives no current rating for the busbar itself.
   - *Open Rack V3 Power Shelf*, cover "Rev: 1.0" of 10 November 2022; OCP's download address names it rev 1.0.1. Section 2: "The power shelves shall house several rectifiers with minimum of N+1 redundancy". Section 3.1: "6x 3kW rectifier slots. Output power: 15kW with N+1 and dual cords. Direct connect to tap-boxes/facility – no intermediate PDU." Section 4.2: output is a "Narrow-range 48V system". The rectifier is the *Open Rack V3 48V PSU Specification*, Rev 1.0, of the same date: 3 kW, peak efficiency above 97.5 %, output "51V @NL and 50.5V @FL", or 3 V lower on command.
   - *Open Rack V3 BBU Shelf*, Rev 1.1, 13 September 2022. Section 4: "The BBU shelf shall house 6 BBU Modules with 5+1 redundancy", each of 3 kW. Section 5.1: output power up to 18 kW (27 kW peak); battery backup time at least 240 seconds, stated at 15 kW ("15KW discharge time >240s"); BBU life 8 years. Section 5.3: the busbar stays above 46 V during the transition from the power shelf. The module is the *Open Rack V3 48V BBU*, Rev 1.4, 12 September 2023: a lithium-ion pack that provides 3 kW for at least 4 minutes (section 4.2).
   - *Open Rack V3 HPR V2 72kW Power Shelf*, Rev 1.0.0, 12 June 2026: "6x 12kW PSU slots. Output power: 60kW with N+1 and dual cords".
-  - *Open Rack V3 HVDC-LVDC 100kW Power Shelf Design Specification*, Version 1.0.0, 20 February 2026. Section 3.1: "1 OU shelf with 2 DC power inputs. 6x 18kW PSU slots. Input power: 100kW (limited by input connector)". Section 4.1: input "+/- 400Vdc to +/- 410Vdc nominal". Section 4.2: output a "Narrow-range 48V system". Its supply is the *Open Rack V3 +/- 400V to 50V 18kW PSU Design Specification*, Version 1.0.0, of the same date (full-load efficiency above 97.5 %). Neither text states the shelf's redundancy scheme (open question Q3).
+  - *Open Rack V3 HVDC-LVDC 100kW Power Shelf Design Specification*, Version 1.0.0, 20 February 2026. Section 3.1: "1 OU shelf with 2 DC power inputs. 6x 18kW PSU slots. Input power: 100kW (limited by input connector)". Section 4.1: input "+/- 400Vdc to +/- 410Vdc nominal". Section 4.2: output a "Narrow-range 48V system". Its supply is the *Open Rack V3 +/- 400V to 50V 18kW PSU Design Specification*, Version 1.0.0, of the same date (full-load efficiency above 97.5 %). Neither text states the shelf's redundancy scheme.
+  - *Open Rack Wide HVDC-LVDC 160kW Power Shelf Design Specification*, Version 1.0.0. Section 4.1: "11x 18kW PSU slots. Input power: 160kW, limited by the 50kW input feeds and the 3/3/3/2 PSU allocation. N+1 PSU redundancy". Section 5.2: output a "Narrow-range 48V system".
+  - Output connectors of power shelves are rated in their own specifications: 500 A with airflow (Open Rack V3, Rev 2.0), 2 000 A (Open Rack V3 HPR, Rev 1.0.0) and 3 200 A continuous for the connector named 4000A (Open Rack Wide, Version 1.0.0). These are ratings of the connector, not of the busbar.
   - *Mt. Diablo Disaggregated Power Rack Specification 1.0.0*, effective 8 October 2026 (authors Microsoft, Meta, Google). Section 5: a power rack ("sidecar") scalable "from 800kW to 1MW+". Section 7.1.1: three-phase AC input at 480, 415 or 400 V, single feed or "dual AC input for N+N redundancy". Section 7.2: battery backup of "45 to 90 seconds holdup at 100% loading", or a capacitor bank. Section 7.3.1: output of +400 V and −400 V to common, or 800 V, at full load. Section 8.1.1: "The AC PDU takes in the AC power from the overhead busway". Section 8.1.3: output cables of 50 kW or 100 kW each. Section 8.1.4: ±400 V routed to the IT rack with three wires or with two (no midpoint), or 800 V with two wires; high-resistance or solid grounding. Section 8.3: a vertical busbar "designed to support up to 1.1MW average load power".
 - **DMTF Redfish schemas**, read as JSON schema files on redfish.dmtf.org:
-  - `PowerDistribution` v1.7.0: `EquipmentType` takes `RackPDU`, `FloorPDU`, `ManualTransferSwitch`, `AutomaticTransferSwitch`, `Switchgear`, `PowerShelf`, `Bus` ("An electrical bus") and `BatteryShelf` ("A battery shelf or battery-backed unit (BBU)"); there is no value named "Busway". Properties used: `Mains`, `Branches`, `PowerCapacityVA`, `PowerSupplyRedundancy`, `PowerSupplies`.
-  - `Circuit` v1.10.0: `CircuitType` (`Mains`, `Branch`, `Subfeed`, `Feeder`, `Bus`), `RatedCurrentAmps`, `NominalVoltage` (an enumeration; its values include `DC48V`, `DCNeg48V`, `OpenRackV3`, `DC400V` and `DC800V`), `VoltageType` (`AC`, `DC`), `PhaseWiringType`.
-  - `PowerSupply` v1.8.0: `PowerCapacityWatts`, `PowerSupplyType`, `InputNominalVoltageType`, `OutputNominalVoltageType`.
-  - `Battery` v1.5.0: `CapacityRatedWattHours`, `NominalOutputVoltage`, `StateOfHealthPercent`, `ProductionDate`, `BatteryChemistryType` (`LeadAcid`, `LithiumIon`, `NickelCadmium`) and `EnergyStorageType` (`Battery`, `Supercapacitor`).
-  - The Redfish specification itself was not read (open question Q5).
-- **IEC 61439-6:2012**, edition 1.0, published 23 May 2012: "Low-voltage switchgear and controlgear assemblies - Part 6: Busbar trunking systems (busways)". The IEC catalogue page says it covers busbar trunking systems rated up to 1 000 V AC or 1 500 V DC and is read together with IEC 61439-1:2011. The page shows edition 2.0 as under development (stage "Preparation of RVD"), with a forecast publication date of 22 January 2027. The text is sold, not public, and was not read (open question Q4).
+  - `PowerDistribution` v1.7.0: `EquipmentType` takes `RackPDU`, `FloorPDU`, `ManualTransferSwitch`, `AutomaticTransferSwitch`, `Switchgear`, `PowerShelf`, `Bus` ("An electrical bus") and `BatteryShelf` ("A battery shelf or battery-backed unit (BBU)"); there is no value named "Busway".
+  - `PowerSupply` v1.8.0: `PowerCapacityWatts` and `SerialNumber`.
+  - `Battery` v1.5.0: `CapacityRatedWattHours`, `StateOfHealthPercent`, `SerialNumber`, `BatteryChemistryType` (`LeadAcid`, `LithiumIon`, `NickelCadmium`) and `EnergyStorageType` (`Battery`, `Supercapacitor`).
+  - `Sensor` v1.14.0, `SensorExcerpt`: `Reading`, the form in which `StateOfHealthPercent` is published.
+- **IEC 61439-6:2012**, edition 1.0, published 23 May 2012: "Low-voltage switchgear and controlgear assemblies - Part 6: Busbar trunking systems (busways)". The IEC catalogue page says it covers busbar trunking systems rated up to 1 000 V AC or 1 500 V DC and is read together with IEC 61439-1:2011. The page shows edition 2.0 as under development (stage "Preparation of RVD"), with a forecast publication date of 17 February 2027 (page read on 25 December 2026). The text is sold, not public, and was not read.
 - **NetBox 4.7.6** (release of 24 November 2026; code read at tag `v4.7.6`, paths relative to the `netbox/` folder of the source tree):
   - `dcim.PowerPanel` has `site`, `location` (both PROTECT) and `name`; its location must be in its site (`dcim/models/power.py:24-70`).
   - `dcim.PowerFeed` has `power_panel`, `rack`, `name`, `status`, `type`, `supply`, `phase`, `voltage`, `amperage`, `max_utilization`, `available_power` and `tenant` (power.py:73-150). Choices: `status` offline, active, planned, failed; `type` primary, redundant; `supply` ac, dc; `phase` single-phase, three-phase (`dcim/choices.py:2102-2153`). `clean()` refuses a rack in another site than the panel and a negative voltage on an AC feed (power.py:169-187).
@@ -43,157 +44,283 @@ NetBox core ends upstream at the panel and downstream at a one-to-one cable. Its
 
 ## Data model
 
-**Core models used.** `dcim.Site`, `dcim.Location`, `dcim.Rack`, `dcim.Device`, `dcim.Module`, `dcim.ModuleType`, `dcim.ModuleTypeProfile`, `dcim.PowerPanel`, `dcim.PowerFeed`, `dcim.PowerPort`, `dcim.PowerOutlet` and `tenancy.Tenant`. `Busway` and `RackBusbar` extend `PrimaryModel`; the other plugin models extend `NetBoxModel`. Every generic relation is a `ContentType` foreign key plus a `PositiveBigIntegerField` object id; the database does not cascade through it, so rule 14 states how such rows are removed. Currents are whole amperes, voltages whole volts and powers whole watts, as in core.
+The plugin has nine models. `Busway`, `RackBusbar` and `PowerRack` extend `PrimaryModel`; the other six extend `NetBoxModel`. A field is required unless it is marked optional.
 
-The design decision that shapes everything below: **every circuit stays a core `PowerFeed`, every box a core `Device`, every rectifier a core `Module`, and every draw figure stays on a core `PowerPort`.** The plugin adds the shared conductors between them and the capacity facts core has no field for.
+Core models used: `dcim.Site`, `dcim.Location`, `dcim.Rack`, `dcim.Device`, `dcim.Module`, `dcim.ModuleType`, `dcim.ModuleTypeProfile`, `dcim.PowerPanel`, `dcim.PowerFeed`, `dcim.PowerPort`, `dcim.PowerOutlet` and `tenancy.Tenant`. Currents are whole amperes, voltages whole volts and powers whole watts, as in core; all are positive integers.
+
+**Every circuit stays a core `PowerFeed`, every box a core `Device`, every rectifier a core `Module`, and every entered draw figure stays on a core `PowerPort`.** The plugin adds the shared conductors between them and the capacity facts core has no field for.
 
 ### Busways
 
 **Busway**: one run of busbar trunking.
 
-- Hangs off `dcim.PowerPanel` (`power_panel`, PROTECT). The panel is the busway's source and gives its site. Core is not enough because a panel supplies feeds directly: nothing between the panel and the feeds can hold one rating that many feeds share.
-- `location`: optional FK to `dcim.Location` (PROTECT, as on a core power panel), the hall or row the run passes through.
-- `name`: unique per power panel.
-- `status` and `type`: the values of core's feed status (offline, active, planned, failed) and feed type (primary, redundant).
-- `supply` (ac, dc), `phase` (single-phase, three-phase), `voltage` (line to line for a three-phase run), `line_neutral_voltage` (optional).
-- `rated_current`: amperes.
-- `max_utilization`: percentage, 1 to 100, default 80; the derating, with the meaning core gives the same field on a feed.
-- `length`: metres, optional. `tenant`: optional (PROTECT, as on a core feed).
-- `paired_busway`: optional self-referencing one-to-one (SET_NULL) to the busway that backs this one up.
-- Computed: capacity (rule 2).
+| Field | Type and values |
+| --- | --- |
+| `power_panel` | FK to `dcim.PowerPanel`, PROTECT; the source of the run, which also gives its site |
+| `location` | FK to `dcim.Location`, PROTECT, optional; the hall or row the run passes through |
+| `name` | text, 100 characters; unique per power panel |
+| `status` | `offline`, `active`, `planned`, `failed`, as on a core feed; default `active` |
+| `type` | `primary`, `redundant`, as on a core feed; default `primary` |
+| `supply` | `ac`, `dc`; default `ac` |
+| `phase` | `single-phase`, `three-phase`; default `three-phase` |
+| `voltage` | volts; line to line for a three-phase run, conductor to conductor for a DC run |
+| `line_neutral_voltage` | volts, optional |
+| `rated_current` | amperes, from the busway's data sheet |
+| `max_utilization` | percent, 1 to 100, default 80; the derating, with the meaning core gives the same field on a feed |
+| `length` | metres, decimal, optional |
+| `paired_busway` | one-to-one to `Busway`, SET_NULL, optional; the run that backs this one up |
+| `tenant` | FK to `tenancy.Tenant`, PROTECT, optional |
 
 **TapOff**: one tap-off position on a busway.
 
-- `busway` (PROTECT), `position` (a label, unique per busway).
-- `power_feed`: optional one-to-one to `dcim.PowerFeed` (SET_NULL), the circuit this tap-off delivers. Empty means the position is unused. The feed keeps its own supply, voltage, amperage and rack and stays the cable end for a device's power port, so cable tracing and core's rack utilisation keep working. The tap-off adds only the busway, the position and the breaker.
-- `device`: optional one-to-one to `dcim.Device` (SET_NULL), the tap-off box itself when it is metered or managed.
-- `breaker_rating`: amperes. `legs`: A, B, C, AB, BC or CA for a single-phase tap-off on a three-phase busway.
+| Field | Type and values |
+| --- | --- |
+| `busway` | FK to `Busway`, PROTECT |
+| `position` | text, 50 characters; unique per busway |
+| `power_feed` | one-to-one to `dcim.PowerFeed`, SET_NULL, optional; the circuit the tap-off delivers. Empty means the position is unused |
+| `device` | one-to-one to `dcim.Device`, SET_NULL, optional; the tap-off box when it is itself a metered or managed device |
+| `breaker_rating` | amperes, optional |
+| `legs` | `A`, `B`, `C`, `AB`, `BC`, `CA`, or empty; the legs a single-phase tap-off uses on a three-phase busway |
+
+The feed keeps its own supply, voltage, amperage and rack and stays the cable end for a device's power port, so cable tracing and core's rack utilisation keep working.
 
 ### Rack busbars
 
 **RackBusbar**: a DC busbar inside one rack.
 
-- Hangs off `dcim.Rack` (`rack`, PROTECT); `name` unique per rack. Core is not enough because a busbar joins several sources and many loads without a cable, and core allows a power port exactly one cable to one outlet or feed.
-- `voltage_class`: `48v` (the Open Rack V3 narrow-range system), `pm400v-3w` (±400 V with the midpoint routed) or `800v-2w` (two conductors 800 V apart: 800 V to return, or ±400 V without a routed midpoint).
-- `nominal_voltage`: volts; on a `48v` busbar any value from 46 to 56 (51 and 54 are the two nominal values of the base specification), 800 for the other two classes.
-- `rated_current`: amperes, optional; entered from the busbar's own data sheet (open question Q1).
-- `status`: planned, active, offline.
+| Field | Type and values |
+| --- | --- |
+| `rack` | FK to `dcim.Rack`, PROTECT |
+| `name` | text, 100 characters; unique per rack |
+| `status` | `planned`, `active`, `offline`; default `active` |
+| `voltage_class` | `48v` (the Open Rack V3 narrow-range system), `pm400v-3w` (±400 V with the midpoint on the busbar), `800v-2w` (two conductors 800 V apart: 800 V and return, or ±400 V without a midpoint) |
+| `nominal_voltage` | volts; rule 7 |
+| `rated_current` | amperes, optional; a manufacturer's value with no default, because the specifications read rate the connectors and not the busbar |
 
 **BusbarConnection**: one thing attached to a busbar.
 
-- `busbar` (CASCADE), `role`: `source`, `storage` or `load`.
-- `component`: generic relation limited to `dcim.poweroutlet` (for a source or a storage unit: the shelf's DC output) and `dcim.powerport` (for a load: the device's power input). The load's budgeted and maximum draw are read from the port's own `allocated_draw` and `maximum_draw`; the plugin stores no draw figure. The plugin assumes that each port's `allocated_draw` is the share that port carries in normal operation, so a device with two inputs has its draw split between them, not entered twice.
-- `connector_count` (default 1) and `connector_rating` in amperes, optional. Its default on a `48v` busbar is 100, the minimum rating that section 12.2 of the base specification requires of the IT gear input connector; on the other two classes it has no default.
+| Field | Type and values |
+| --- | --- |
+| `busbar` | FK to `RackBusbar`, CASCADE |
+| `role` | `source`, `storage`, `load` |
+| `component_type`, `component_id` | generic relation to `dcim.PowerOutlet` (a source or storage unit: the DC output of its shelf) or `dcim.PowerPort` (a load: the power input of the device). Unique together, so a component is on at most one busbar |
+| `connector_count` | 1 or higher, default 1 |
+| `connector_rating` | amperes, optional; used for loads only |
+
+The plugin stores no draw on the connection: the figures are the port's own `allocated_draw` and `maximum_draw`. Each port's `allocated_draw` is taken as the share that port carries in normal operation, so a device with two inputs has its draw split between them, not entered twice.
 
 ### Shelves and backup
 
-**PowerShelf**: the capacity facts of one power shelf.
+**PowerShelf**: the capacity facts of one power shelf. The shelf is an ordinary device; each rectifier or converter is a `dcim.Module` whose module type uses the core "Power supply" profile, and its output power is that profile's `wattage`.
 
-- One-to-one to `dcim.Device` (`device`, CASCADE). The shelf is an ordinary core device with module bays; each rectifier or converter is a core `dcim.Module` whose module type uses the core "Power supply" profile, and its output power is that profile's `wattage`. Core is not enough because neither the device nor the profile says how many supplies the shelf takes or how many of them are spare.
-- `status`: planned, active, offline. An *active source* in the rules below is a `source` connection whose device has a `PowerShelf` with status `active`.
-- `kind`: `ac-48v` (rectifier shelf), `hvdc-48v` (converter shelf fed at ±400 V or 800 V DC), `ac-hvdc` (shelf of a power rack).
-- `supply_slots`: positive integer. `supply_rating`: watts per supply, the design figure used while no module is installed.
-- `redundancy`: `n`, `n-plus-k` or `n-plus-n`; `redundant_units`: the k of N+k.
-- `input_limit`: watts of input power, optional; such as the 100 kW input connector limit of the HVDC-LVDC shelf.
-- `efficiency`: percent, 1 to 100, optional; output power divided by input power at full load. While it is empty the rules take 100 and say so beside the result.
-- Computed: installed and usable capacity (rule 11).
+| Field | Type and values |
+| --- | --- |
+| `device` | one-to-one to `dcim.Device`, CASCADE |
+| `status` | `planned`, `active`, `offline`; default `planned` |
+| `kind` | `ac-48v` (rectifier shelf), `hvdc-48v` (converter shelf fed at ±400 V or 800 V DC), `ac-hvdc` (shelf of a power rack) |
+| `supply_slots` | 1 or higher |
+| `supply_rating` | watts per supply; the design figure used while no supply module is recorded |
+| `redundancy` | `n`, `n-plus-k`, `n-plus-n`; default `n` |
+| `redundant_units` | the k of N+k; default 0 |
+| `input_limit` | watts of input power, optional; for example 100 000 for the HVDC-LVDC shelf, whose input connector limits it |
+| `efficiency` | percent, decimal, above 0 and up to 100, optional; output divided by input at full load. While it is empty the rules take 100 and the page says so |
 
-**BackupUnit**: one battery or capacitor shelf.
+**BackupUnit**: one battery or capacitor shelf. Its modules are ordinary `dcim.Module` rows with their own serial numbers.
 
-- One-to-one to `dcim.Device` (`device`, CASCADE); its modules are core `dcim.Module` rows with their own serial numbers and status. Core is not enough because it has no energy, backup-time, chemistry or service-life field and no battery profile.
-- `status`: planned, active, offline. *Active storage* is a `storage` connection whose device has a `BackupUnit` with status `active`.
-- `storage_type`: `battery` or `supercapacitor`; `chemistry`: `lead-acid`, `lithium-ion`, `nickel-cadmium`, `other`; the values follow the Redfish `Battery` schema.
-- `module_slots`, `module_power` (watts), `redundancy`, `redundant_units`: as on a power shelf.
-- `rated_output`: watts, optional; the most the unit can deliver with every module working (18 kW for the Open Rack V3 BBU shelf, section 5.1).
-- `backup_power` (watts) and `backup_time` (seconds): the power at which the backup time is stated, and that time (15 kW and 240 s for the same shelf).
-- `rated_energy`: watt-hours, optional. `charge_power`: watts drawn from the busbar while charging (open question Q2).
-- `install_date`, `design_life_years`; computed `replace_by`.
-- *(later, with the Redfish import)* `state_of_health` (percent, 0 to 100) and `observed_at`: last observed values, written only by that import.
+| Field | Type and values |
+| --- | --- |
+| `device` | one-to-one to `dcim.Device`, CASCADE |
+| `status` | `planned`, `active`, `offline`; default `planned` |
+| `storage_type` | `battery`, `supercapacitor` |
+| `chemistry` | `lead-acid`, `lithium-ion`, `nickel-cadmium`, `other`; required for a battery, empty for a supercapacitor |
+| `module_slots`, `module_power` | 1 or higher; watts per module |
+| `redundancy`, `redundant_units` | as on `PowerShelf` |
+| `rated_output` | watts, optional; the most the unit delivers with every module working (18 kW for the Open Rack V3 BBU shelf, section 5.1) |
+| `backup_power`, `backup_time` | watts, and seconds; the power at which the backup time is stated, and that time (15 kW and 240 s for the same shelf) |
+| `rated_energy` | watt-hours, optional |
+| `charge_power` | watts drawn from the busbar while charging, optional, no default. It is a manufacturer's value: section 5.2 of the shelf specification prints 1650 in a column headed KW, and the later module specification gives 265 W per module at the highest charge current, which is 1 590 W for six |
+| `install_date`, `design_life_years` | date and whole years, optional |
+| `replace_by` | date, not editable; stored on save as `install_date` plus `design_life_years`, empty when either is empty |
+| `state_of_health`, `observed_at` | percent (0 to 100, decimal) and date-time, not editable; written only by the Redfish file view |
 
-**PowerFinding**: one stored result of a check (rule 15): `kind`, the object it concerns (generic relation to a plugin model), the two compared values, `status` (`open`, `resolved`), `first_seen`, `computed_at`, `resolved_at`. (`kind`, object) is unique.
+### Power racks and rack budgets
 
-### Later objects
+**PowerRack**: a rack that converts AC to ±400 V or 800 V DC for other racks. Its shelves are `PowerShelf` rows of kind `ac-hvdc`, its storage `BackupUnit` rows and its AC distribution unit an ordinary device.
 
-**PowerRack**: a disaggregated power rack serving several racks. One-to-one to `dcim.Rack`; its shelves are `PowerShelf` rows of kind `ac-hvdc`, its storage `BackupUnit` rows, its vertical busbar a `RackBusbar`. Fields: `input_voltage`, `input_redundancy` (single feed, N+N), `output_wiring` (three-wire ±400 V, two-wire ±400 V, two-wire 800 V), `rated_output` in watts, `grounding` (high-resistance or solid) and `output_panel`, a `dcim.PowerPanel`. The power rack's DC output is represented in core by that panel: each output cable is an ordinary core feed with supply `dc`, cabled to the power port of an IT rack's converter shelf, and a row-level DC busway is a `Busway` on the same panel. How a three-wire output is written in a feed's single `voltage` field is undecided (open question Q7).
+| Field | Type and values |
+| --- | --- |
+| `rack` | one-to-one to `dcim.Rack`, CASCADE |
+| `status` | `planned`, `active`, `offline`; default `planned` |
+| `input_voltage` | volts AC, optional; the specification lists 480, 415 and 400 |
+| `input_redundancy` | `single`, `n-plus-n`; default `single` |
+| `output_wiring` | `pm400v-3w`, `pm400v-2w`, `800v-2w` |
+| `grounding` | `high-resistance`, `solid`, optional |
+| `rated_output` | watts |
+| `busbar` | one-to-one to `RackBusbar`, SET_NULL, optional; the vertical busbar that collects the output of the shelves |
+| `output_panel` | one-to-one to `dcim.PowerPanel`, PROTECT, optional; stands for the DC output in core |
 
-**RackPowerBudget**: one-to-one to `dcim.Rack`, with `design_power` and `reserved_power` in watts, shown beside the computed source capacity and the allocated draw.
+Each output cable is an ordinary core feed on `output_panel`: supply `dc`, single-phase, cabled to the power port of the converter shelf in an IT rack. A row-level DC busway is a `Busway` on the same panel. **The voltage of such a feed is written as 800 for all three wirings.** This is a convention of this plugin: core has one signed voltage per feed, ±400 V is 800 V between the outer conductors, and only that figure gives the right power for the cable's current. The wiring itself is held in `output_wiring`.
+
+**RackPowerBudget**: `rack` (one-to-one to `dcim.Rack`, CASCADE), `design_power` (watts), `reserved_power` (watts, 0 or higher, default 0).
+
+### Findings
+
+**PowerFinding**: one stored result of a check of rule 18. Rows are written only by the job; there is no form and no import, and the REST API is read-only for this model.
+
+- `kind`: text, 50 characters; one of the values in rule 18.
+- `object_type`, `object_id`: generic relation to one of the eight other models. (`kind`, `object_type`, `object_id`) is unique.
+- `site`: FK to `dcim.Site`, CASCADE; `rack`: FK to `dcim.Rack`, CASCADE, empty for a busway or a tap-off. Both are copied from the object, for filtering.
+- `measured`, `limit`: the two compared values, integers, empty for a mismatch; `message`: text field that names what was compared.
+- `status`: `open`, `resolved`; `first_seen`, `computed_at`, `resolved_at`: date-times, the last one empty while open.
+
+## Computed figures
+
+These figures are computed when they are shown or checked, never stored on the objects.
+
+**Capacity of a busway**, in volt-amperes: `voltage` × `rated_current` × `max_utilization` / 100, multiplied by 1.732 when three-phase, rounded. This is the formula core applies to a feed. Example: 415 V, 400 A, three-phase, 80 % gives 230 010 VA.
+
+**Installed and usable capacity of a shelf.** The supply modules of a shelf are its device's modules whose type has the "Power supply" profile (the name is the plugin setting `power_supply_profile`). Take the `wattage` of each supply module with status `active`; when no supply module is recorded at all, take `supply_slots` times `supply_rating`. Installed capacity is the sum. Usable capacity is the sum without the k largest (`n-plus-k`), the sum of the smaller half, rounded down (`n-plus-n`), or the whole sum (`n`), and never more than `input_limit` × `efficiency` / 100. An active supply module without a `wattage` makes both figures unknown. The method gives the published figures:
+
+| Shelf | Entered | Usable |
+| --- | --- | --- |
+| Open Rack V3 power shelf, section 3.1 | 6 × 3 kW, N+1 | 15 kW |
+| Open Rack V3 HPR V2 shelf | 6 × 12 kW, N+1 | 60 kW |
+| Open Rack Wide HVDC-LVDC shelf, section 4.1 | 11 × 18 kW, N+1, input limit 160 kW | 160 kW, the input limit, at an efficiency of 100 |
+
+The 100 kW HVDC-LVDC shelf specification states no redundancy, so the operator enters the one the shelf is run with. The usable capacity of a backup unit is computed in the same way from `module_slots`, `module_power` and the redundancy; its installed modules are not counted, because core has no battery profile to tell them by.
+
+**Active source, active storage.** A `source` connection whose device has a `PowerShelf` with status `active`; a `storage` connection whose device has a `BackupUnit` with status `active`. A shelf or backup unit with several outlets on a busbar counts once. The usable capacities of several shelves are added, and so are the `backup_power` and the `charge_power` of several units.
+
+**Draw of a power port**, the first that applies:
+
+1. its `allocated_draw`, when entered;
+2. when its device has a `PowerShelf`: a derived figure. It is 0 when the shelf is not active. Otherwise the input of the shelf is the load of its busbar × the shelf's usable capacity ÷ the usable capacity of all active sources on that busbar, ÷ (`efficiency` / 100). The `allocated_draw` entered on other ports of the shelf is subtracted, not below 0, and the rest is split equally over the shelf's ports without an entry that are cabled or on a busbar. The figure is missing when the shelf is on no busbar or a usable capacity is unknown or the total is 0;
+3. when at least one port is cabled to its power outlets (core's `get_downstream_powerports()`): the sum of the draws of those ports;
+4. otherwise it is missing.
+
+A sum with a missing part is a lower bound, and so is every figure derived from it. A port that is already on the path being followed is a loop and counts as missing there; a port reached over two different paths, for example through the two cords of one shelf, is not a loop.
+
+This follows core's `get_power_draw()` with three differences. Core returns 0 for a shelf whose load is reached over a busbar (step 2). Core adds up the outlets only when `maximum_draw` is empty too, and otherwise returns 0 for an empty `allocated_draw` (step 3). Core counts a port without figures as 0 (step 4).
+
+**Draw of a feed**: the draw of the port cabled to it; 0 for a feed without a cable.
+
+**Load of a busway**: the sum of the draws of its tap-offs' feeds. In this and the next two figures every feed counts, whatever its status, because a draw is a budget and a planned circuit takes its share.
+
+**Load of a busbar**: the draws of its load ports, plus the `charge_power` of its active storage, plus, when the busbar is the `busbar` of a `PowerRack`, the draws of all feeds on that rack's `output_panel`.
+
+**Draw of a rack**: the sum of the draws of the feeds assigned to the rack. A rack without feeds has none.
+
+A load with a missing part is a **lower bound**. The page shows it as "at least", lists the ports without a figure, and marks each figure as entered or derived. An empty `charge_power` does not make a load a lower bound; the page says that charging is not included.
+
+Example. A `48v` busbar has three loads: 5 600 W, 4 000 W, and a server without figures and without outlets. Its load is at least 9 600 W. Two active shelves with 15 kW usable each and an efficiency of 96 % feed it, so each delivers 4 800 W and takes in 5 000 W. On the first shelf, port A has 3 000 W entered and port B nothing: B draws 2 000 W, and the two feeds together carry the 5 000 W once. On the second shelf neither port has an entry, and each draws 2 500 W. B's figure and both of the second shelf's are marked "at least".
+
+**Leg loads of a three-phase busway.** A one-leg tap-off puts its draw on that leg and a two-leg tap-off half on each. For a three-phase feed whose port's draw comes from step 3, the draw behind each outlet goes to the outlet's `feed_leg`; what comes from an outlet without one, and every other three-phase draw, is split into thirds.
 
 ## Rules enforced on save
 
-Rules 1 to 13 are raised in the plugin model's `clean()`, so the form, CSV import and the REST API refuse the same input. The exceptions: rule 6 also writes the partner's link in `save()`; rule 12 is checked in `PowerShelf.clean()` when the shelf is moved to status `active`, because cables are created after the shelf; rule 14 is deletion behaviour, part of it carried out by signal receivers and not in `clean()`; rule 15 is computed by a job and stored.
+Rules 1 to 16 sit in each model's `clean()`, so the UI form, CSV import and the REST API refuse the same input. "Refused" below always means that. Rule 17 is deletion behaviour. Rule 18 is computed by a job and refuses nothing.
 
-**Rules that a core edit can break.** Rules 1, 3 to 6, 8 to 10 and 12 read values held on core objects (a feed's supply, voltage and amperage; a cable; a port's `maximum_draw`; a device's rack, site and modules). An edit of the core object does not save the plugin row, so `clean()` keeps these rules only at the plugin row's own save. The plugin does not refuse the core edit. The job of rule 15 runs the same checks against current core data and stores each breach as a finding.
+**Busways**
 
-1. **Busway sanity.** The busway's location is in its panel's site. The voltage is positive on an AC busway. A DC busway is single-phase. `line_neutral_voltage` is allowed only on a three-phase AC busway and is below `voltage`.
-2. **Busway capacity.** Capacity in volt-amperes = `voltage` × `rated_current` × `max_utilization` / 100, multiplied by 1.732 when three-phase, rounded: the formula core applies to a feed. Example: 415 V, 400 A, three-phase, 80 % gives 230 010 VA.
-3. **Tap-off agrees with its feed.** The feed's power panel is the busway's panel and its supply is the busway's supply. A three-phase feed needs a three-phase busway and has the busway's voltage. A single-phase feed on a three-phase busway has `legs` set: one leg with the feed at `line_neutral_voltage` (so a one-leg tap-off needs that field set on the busway), two legs with the feed at `voltage`. In every other case `legs` is empty and the voltages are equal.
-4. **Rating chain.** Feed `amperage` ≤ tap-off `breaker_rating` ≤ busway `rated_current`.
-5. **One feed, one tap-off.** A feed belongs to at most one tap-off. A tap-off's device is in the busway's site.
-6. **Busway pair.** A busway is not paired with itself; the partner has no pair or is already paired with this busway; both have the same site, supply, phase and voltage; one is `primary` and the other `redundant`. The pair is mutual: `save()` sets the partner's link and empties the link of a former partner.
-7. **Busbar voltage.** On a `48v` busbar, 46 ≤ `nominal_voltage` ≤ 56 (the outer limits of the two options of section 12.1 of the base specification; the range also admits the 48 V a rectifier gives on command). On a `pm400v-3w` or `800v-2w` busbar, `nominal_voltage` is 800.
-8. **Connection shape.** A `load` connection points at a power port; a `source` or `storage` connection at a power outlet. The component's device is in the busbar's rack. The component has no cable. A component is on at most one busbar. The device of a `source` connection has a `PowerShelf` record, the device of a `storage` connection a `BackupUnit` record.
-9. **Connector limit.** For a load whose port has a `maximum_draw` and whose connection has a `connector_rating`: `maximum_draw` ≤ `nominal_voltage` × `connector_rating` × `connector_count`; without either value the rule is not judged. Example: one connector at the default 100 A on a 51 V busbar allows 5 100 W. The default is the specification's minimum; where the connector's data sheet allows more, the operator enters that rating.
-10. **Shelf shape.** The number of the device's modules with the "Power supply" profile is at most `supply_slots`. `n` needs `redundant_units` = 0; `n-plus-k` needs 1 ≤ `redundant_units` < `supply_slots`; `n-plus-n` needs an even `supply_slots`. The redundancy checks apply to a backup unit with `module_slots` in place of `supply_slots`; a backup unit's module count is not checked, because core has no battery profile to tell its modules by.
-11. **Unit capacity.** Take the `wattage` of each active supply module of the shelf, or `supply_slots` times `supply_rating` while no module is installed. Installed capacity is their sum. Usable capacity is the sum without the k largest (`n-plus-k`), the sum of the smaller half (`n-plus-n`), or the whole sum (`n`), and never more than `input_limit` × `efficiency` / 100. A module without a `wattage` makes the result "not judged". The rule reproduces the published figures: six 3 kW rectifiers at N+1 give 15 kW (power shelf specification, section 3.1); six 12 kW supplies at N+1 give 60 kW (HPR V2 shelf); six 3 kW battery modules at 5+1 give 15 kW, the power at which section 5.1 states the 240 s backup time (BBU shelf, sections 4 and 5.1).
-12. **Shelf kind agrees with its feeds and its busbar.** When a `PowerShelf` is moved to status `active`: the feeds cabled to its device's power ports are `ac` for kinds `ac-48v` and `ac-hvdc`, and `dc` for `hvdc-48v`; its `source` connection is on a `48v` busbar for the two `-48v` kinds and on a `pm400v-3w` or `800v-2w` busbar for `ac-hvdc`.
-13. **Backup unit sanity.** `backup_power` is at most the usable capacity of rule 11 computed from `module_slots`, `module_power` and the redundancy. `rated_output` is at most `module_slots` × `module_power` and at least `backup_power`. The Open Rack V3 BBU shelf passes with 18 000 W as `rated_output` and 15 000 W as `backup_power`; 18 000 W entered as `backup_power` is refused, with a message that names `rated_output` as the field for that figure. Where `rated_energy` is set, `rated_energy` × 3 600 ≥ `backup_power` × `backup_time`; a unit stated at 15 000 W for 240 s needs at least 1 000 Wh.
-14. **Deletion.** By foreign key: a power panel with busways, a busway with tap-offs, a rack with busbars, and a location or tenant named by a busway cannot be deleted (PROTECT). Deleting a core feed or a tap-off's device empties that link on the tap-off; deleting a busway's partner empties `paired_busway` (SET_NULL). Deleting a core device removes its `PowerShelf` or `BackupUnit`; deleting a busbar removes its connections (CASCADE). By receiver, because a generic relation has no database cascade: a `post_delete` receiver on `dcim.PowerPort` and on `dcim.PowerOutlet` deletes the `BusbarConnection` rows that name the deleted component, and a `post_delete` receiver on each plugin model deletes the findings that name the deleted row. Django sends `post_delete` for every row removed by a cascade, so deleting a device removes the connections of its ports and outlets as well.
-15. **Findings are computed, stored and shown, not refused.** A system job (`@system_job(interval=60)`, in minutes; the interval is chosen, not measured) and a button on each page recompute them, because the figures change on core objects the plugin does not save. A breach found for the first time creates a finding with status `open`; one still found has its values and `computed_at` updated; one no longer found is set to `resolved` with `resolved_at`; one found again is reopened. **The reason:** NetBox records what is installed; refusing the record of an overloaded busway would hide the overload.
-    - *Busway load.* For each tap-off feed, the allocated draw of the port cabled to it, from core's `get_power_draw()`. Where that port belongs to a device with a `PowerShelf`, has no `allocated_draw` of its own and no cabled downstream port, core returns 0 although the shelf feeds a busbar. The plugin then derives the port's draw: the busbar load (below) × the shelf's usable capacity ÷ the usable capacity of all active sources on that busbar, ÷ `efficiency` / 100, split equally over the shelf's cabled power ports. The page marks each figure as entered or derived. A shelf port with neither an entered draw nor a busbar connection makes the busway "not judged"; it is never counted as 0.
-    - *Busbar load.* The allocated draw of the busbar's loads plus the `charge_power` of its active storage.
-    - `busway-over-capacity`: the busway load exceeds the capacity of rule 2.
-    - `pair-cannot-carry`: the busway load of both busways of a pair exceeds the smaller capacity of the two.
-    - `busbar-over-source`: the busbar load exceeds the usable capacity of its active sources.
-    - `busbar-over-rating`: the busbar load exceeds `nominal_voltage` × `rated_current`; not judged while `rated_current` is empty.
-    - `shelf-input-short`: a shelf's usable capacity ÷ `efficiency` / 100 exceeds the sum of `available_power` of the feeds cabled to its power ports.
-    - `backup-short`: the `backup_power` of the busbar's active storage is below the allocated draw of its loads.
-    - Breaches of save rules after a core edit: `busway-mismatch` (rules 1 and 6), `tapoff-mismatch` (rules 3 to 5), `connection-invalid` (rule 8; for example a cable added to a busbar load's port, which would make core count that load a second time), `connector-exceeded` (rule 9), `shelf-overfilled` (rule 10), `shelf-mismatch` (rule 12).
-16. *(later)* **Leg balance.** A finding when the allocated draw of a busway's largest and smallest leg differ by more than a configured percentage.
-17. *(later)* **Power rack output.** Every feed of a power rack's `output_panel` has supply `dc`; the sum of their `available_power` is at most `rated_output`.
-18. *(later)* **Rack budget.** `design_power` ≥ allocated draw + `reserved_power`; a breach is a finding.
-19. *(later)* **Imports never overwrite entered values.** The Redfish import writes `state_of_health` (0 to 100) and `observed_at` and proposes differences for entered fields.
+1. **Busway shape.** The location is in the panel's site. A DC busway is single-phase. `line_neutral_voltage` is allowed only on a three-phase AC busway and is below `voltage`.
+2. **Changes to a busway in use.** While a tap-off of the busway has a feed, `power_panel`, `supply`, `phase` and `voltage` cannot change, and neither can a `line_neutral_voltage` once it is set; `rated_current` cannot be set below the highest `breaker_rating` of its tap-offs or the highest amperage of their feeds. `phase` cannot become single-phase while a tap-off has `legs`.
+3. **Tap-off agrees with its feed.** The feed's power panel is the busway's panel and its supply is the busway's supply.
+   - A three-phase feed needs a three-phase busway of the same voltage, and `legs` is empty.
+   - A single-phase feed on a three-phase busway needs `legs`: with one leg the feed has the busway's `line_neutral_voltage`, which must be set; with two legs it has the busway's `voltage`.
+   - On a single-phase busway the feed is single-phase, the voltages are equal and `legs` is empty.
+   - A tap-off without a feed may keep its `legs` on a three-phase busway, because they describe the position.
+
+   Voltages are compared without their sign, because core allows a negative voltage on a DC feed.
+4. **Rating chain.** The feed's `amperage` is at most the `breaker_rating`, and the `breaker_rating` at most the busway's `rated_current`. Without a `breaker_rating`, the feed's `amperage` is compared with the `rated_current`.
+5. **Tap-off box.** The device of a tap-off is in the busway's site.
+6. **Busway pair.** A busway is not paired with itself. The partner has no pair or is already paired with this busway. Both have the same site, supply, phase and voltage; one is `primary` and the other `redundant`. The pair is mutual: saving one busway writes the link on its partner, and clears the link of a former partner. To change one of the compared fields the pair is dissolved first, which the same save may do.
+
+**Busbars**
+
+7. **Busbar voltage.** On a `48v` busbar, `nominal_voltage` is 46 to 56: the outer limits of the two options of section 12.1 of the base specification. On the other two classes it is 800. `rack` and `voltage_class` cannot change while the busbar has connections.
+8. **Connection shape.** A `load` points at a power port, a `source` or `storage` at a power outlet. The component's device is in the busbar's rack. The component has no cable. A power port of a device that is a `source` or `storage` on a busbar is not a `load` on the same busbar: it would feed itself, or count its charging twice. The device of a `source` has a `PowerShelf`, the device of a `storage` connection a `BackupUnit`; these records are therefore created before the connection. All `source` connections of one device are on the same busbar, and so are all its `storage` connections, so that a capacity is not counted twice.
+9. **Connector limit.** For a load whose port has a `maximum_draw`: `maximum_draw` ≤ `nominal_voltage` × `connector_rating` × `connector_count`. An empty `connector_rating` counts as 100 A on a `48v` busbar, the minimum that section 12.2 of the base specification requires of the IT gear input connector; on the other classes the rule is then not judged. Example: one connector at 100 A on a 51 V busbar allows 5 100 W. The rule is also checked when the busbar's `nominal_voltage` changes. `connector_rating` is empty for a source or storage connection.
+
+**Shelves and backup units**
+
+10. **Redundancy.** `n` and `n-plus-n` have `redundant_units` 0; `n-plus-k` has 1 ≤ `redundant_units` < the number of slots; `n-plus-n` needs an even number of slots. This holds for `supply_slots` and `module_slots`.
+11. **Slots.** The device has at most `supply_slots` supply modules, whatever their status.
+12. **Shelf kind.** The shelf's `source` connections are on a `48v` busbar for the kinds `ac-48v` and `hvdc-48v`, and on one of the other classes for `ac-hvdc`. This is checked when either the connection or the shelf is saved. When a shelf is saved with status `active`, every feed cabled directly to one of its power ports has supply `ac` for the kinds `ac-48v` and `ac-hvdc`, and `dc` for `hvdc-48v`. A shelf without cables or connections may be active; its page says what is missing.
+13. **Backup unit figures.** `backup_power` is at most the unit's usable capacity. `rated_output`, when set, is at most `module_slots` × `module_power` and at least `backup_power`. When `rated_energy` is set, `rated_energy` × 3 600 ≥ `backup_power` × `backup_time`. The Open Rack V3 BBU shelf, six 3 kW modules at 5+1, passes with 18 000 W as `rated_output` and 15 000 W as `backup_power`; 18 000 W as `backup_power` is refused, with a message that names `rated_output` as the field for that figure. 15 000 W for 240 s needs at least 1 000 Wh.
+14. **Chemistry.** Required for a battery, empty for a supercapacitor.
+
+**Power racks and budgets**
+
+15. **Power rack.** `busbar` is in the power rack's own rack and is not of class `48v`; its class need not match `output_wiring`, because a rack may collect ±400 V with a midpoint and route two wires. `output_panel` is in the rack's site. Changing the rack or class of a busbar that a power rack names is refused.
+16. **Budget.** `reserved_power` is at most `design_power`.
+
+**Deletion**
+
+17. - *Refused*, by foreign keys with PROTECT: a power panel with busways or named as an output panel, a busway with tap-offs, a rack with busbars, a location or tenant named by a busway.
+    - *Link emptied:* the feed or device of a tap-off, the partner of a busway, the busbar of a power rack. NetBox writes no change-log row for this, because these links are one-to-one.
+    - *Deleted with their parent:* the `PowerShelf` or `BackupUnit` of a device, the connections of a busbar, the `PowerRack` and `RackPowerBudget` of a rack.
+    - *Deleted by a `post_delete` receiver*, because a generic relation has no database cascade: the connections that name a deleted power port or outlet, and the findings that name a deleted plugin object. A receiver on `PowerShelf` and `BackupUnit` deletes the `source` or `storage` connections of that device, which rule 8 would no longer allow. Django sends `post_delete` for each row a cascade removes, so deleting a device reaches the connections of its ports too.
+
+**Findings**
+
+18. Most of the figures sit on core objects, and an edit there does not save a plugin row. The plugin does not refuse such an edit. A system job (`@system_job(interval=60)`, in minutes; the interval is chosen, not measured) computes the checks below. A button on each page queues the same job for the object's site. NetBox records what is installed; refusing the record of an overloaded busway would hide the overload.
+
+    A breach found for the first time creates an `open` finding. One still found gets new values and a new `computed_at`. One no longer found becomes `resolved`. One found again is reopened and keeps its `first_seen`. A check whose limit is unknown is not judged and leaves an existing finding as it is. A load that is a lower bound is a breach when even the lower bound is above the limit; otherwise the check is not judged, and an existing finding stays as it is until the figures are complete.
+
+    *Load checks*, for busways, busbars, shelves and power racks with status `active`:
+
+    | Kind | Breach |
+    | --- | --- |
+    | `busway-over-capacity` | the load of the busway is above its capacity |
+    | `pair-cannot-carry` | the loads of two paired active busways together are above the smaller of their capacities; recorded on the primary one |
+    | `leg-imbalance` | the largest and the smallest leg load of a three-phase busway differ by more than `leg_imbalance_percent` of the largest. This is a plugin setting, default 20, a chosen value and not one from a standard. Not judged when a load is a lower bound |
+    | `busbar-over-source` | the load of the busbar is above the usable capacity of its active sources. Not judged without an active source |
+    | `busbar-over-rating` | the load of the busbar is above `nominal_voltage` × `rated_current`. Not judged without a `rated_current` |
+    | `shelf-input-short` | usable capacity ÷ (`efficiency` / 100) is above the sum of `available_power` of the active feeds cabled to the shelf. Not judged when a cabled port of the shelf ends on something other than a feed, or when no port is cabled |
+    | `backup-short` | the total `backup_power` of the busbar's active storage is below its load without `charge_power`. Judged only for a busbar with active storage |
+    | `powerrack-output` | on `output_panel`, the `available_power` of the active `primary` feeds, or that of the active `redundant` feeds, adds up to more than `rated_output`. The two types are summed apart, because a rack with one feed of each does not need both in full; the larger sum is recorded |
+    | `budget-exceeded` | the draw of the rack plus `reserved_power` is above `design_power`. Judged for every `RackPowerBudget` whose rack has feeds |
+
+    *Mismatches after a core edit*, for objects of any status. The object no longer satisfies the rule named, and the message says which part:
+
+    | Kind | Rules |
+    | --- | --- |
+    | `busway-mismatch` | 1 and 6 |
+    | `tapoff-mismatch` | 3, 4 and 5 |
+    | `connection-invalid` | 8; for example a cable added to a load's port, which would count that load twice |
+    | `connector-exceeded` | 9 |
+    | `shelf-overfilled` | 11 |
+    | `shelf-mismatch` | 12 |
+    | `powerrack-mismatch` | 15, and any feed on `output_panel` that is not DC, single-phase and 800 V |
 
 ## UI, API and integrations
 
-- **Power panel page:** its busways with capacity, allocated draw and free capacity; a pair shown side by side with the "one side lost" figure.
-- **Busway page:** the tap-off positions in order, each with its feed, breaker, legs, rack and allocated draw; unused positions.
-- **Rack tab "Power distribution":** the rack's busbars, each with its sources, storage and loads; installed, usable and allocated power; backup power and the shortest `backup_time` of its units, labelled "at rated backup power" (open question Q9).
-- **Device tab:** on a shelf, its slots, installed modules, redundancy and usable capacity; on any device, the busbar its ports are attached to.
-- **Findings list:** the findings of rule 15, open ones by default, filtered by status, site, rack and kind.
-- **Standard views:** list, detail, edit, CSV import, bulk edit and bulk delete for every model, and a "Power distribution" menu.
-- **REST and GraphQL:** all models, nested brief objects, filters by site, location, rack, power panel, status and voltage class; search on names and positions.
-- **Redfish import** *(later)*: a command that reads a saved Redfish response and maps `PowerDistribution` resources of `EquipmentType` `Bus`, `PowerShelf` and `BatteryShelf` to `Busway`, `PowerShelf` and `BackupUnit`; `Circuit.RatedCurrentAmps` and `NominalVoltage` to ratings; `PowerSupply.PowerCapacityWatts` to a comparison with the module's `wattage`; `Battery.CapacityRatedWattHours` and `StateOfHealthPercent` to the backup unit. `Bus` can describe a busway or a rack busbar, so the operator chooses the target; `NominalVoltage` is an enumeration and needs a table to whole volts. The other equipment types are not imported.
-- **Not done:** no writes to any power equipment; no live readings; no change to any core field. The plugin does not set `allocated_draw` on a shelf's power port, so core's own rack utilisation sees the loads on a busbar only if the operator enters that figure; the shelf page shows the derived value of rule 15 beside it.
-
-## First version and later
-
-**First version:** `Busway`, `TapOff`, `RackBusbar`, `BusbarConnection`, `PowerShelf`, `BackupUnit`, `PowerFinding`; rules 1 to 15; the standard views and the panel, busway, rack and device views; REST and GraphQL.
-
-**Later:** `PowerRack` with its output panel and rule 17; `RackPowerBudget` and rule 18; leg balance (rule 16); the Redfish import with `state_of_health`, `observed_at` and rule 19; a row view across the racks one power rack serves.
-
-**What the first version does not do, and why:**
-
-- **No power rack object.** Its specification reached 1.0.0 in October 2026, and the row-level 800 V DC equipment above it is known only from one vendor's page, which gives 2027 as that vendor's forecast of availability (open question Q6). A power rack's shelves, busbars and backup units can already be recorded.
-- **No power factor.** Core adds port watts and compares them with feed volt-amperes; the plugin does the same so that its figures agree with core's (open question Q8).
-- **No rating taken from IEC 61439-6.** Short-circuit rating, protection degree and the standard's derating rules are not modelled, because the text was not read and a second edition is in preparation (open question Q4). The one derating figure is `max_utilization`.
-- **No per-leg check.** Until rule 16 exists, a three-phase busway's total capacity is compared with its total load, so one overloaded leg is not seen.
-- **No measured conversion loss.** `efficiency` is one entered figure per shelf; without it the input checks assume no loss.
-- **No discharge curve.** Backup time is the rated time at the rated power.
-- **No transfer switches, UPS units or generators.** They sit upstream of the panel, where core's model begins.
+- **Standard views:** list, detail, add, edit, CSV import, bulk edit and bulk delete for every model except `PowerFinding`, which has a list and a detail view; a "Power distribution" menu. One-to-one links, `position` and `component` are not offered in bulk edit.
+- **CSV import** names related objects as core does. A busway is named by `site`, `power_panel` and `name`; a tap-off's feed by its name within that panel; a rack by `site`, `location` (optional) and `name`, because core keeps rack names unique per location only; a busbar by its rack and `name`; a connection's component by `device` and the name of the port or outlet, with `role` deciding which of the two is looked up. A pair is made by the row of the second busway. The rules above are reported per row.
+- **Power panel page:** its busways with capacity, load and free capacity; a pair side by side with the figure for the loss of one side.
+- **Busway page:** the tap-off positions, each with its feed, breaker, legs, rack and draw; unused positions; the three leg loads.
+- **Rack tab "Power distribution":** the rack's busbars with their sources, storage and loads; installed and usable capacity and load; the total backup power and the shortest `backup_time` of the active units, labelled "at rated backup power"; the earliest `replace_by`; the budget beside the rack's draw.
+- **Power rack page:** its shelves, storage and busbar, and its output feeds grouped by the rack they are assigned to, each with its available power and draw. This is the view across the racks one power rack serves.
+- **Device tab:** on a shelf or backup unit, its slots, modules, redundancy and usable capacity; on any device, the busbars its ports are attached to.
+- **Findings list:** open findings by default, filtered by kind, status, site and rack.
+- **REST and GraphQL:** all models, with nested brief objects; filters by site, location, rack, power panel, status and voltage class, and for backup units by `replace_by` before a date; search on names and positions. The serializers of `Busway`, `RackBusbar`, `PowerShelf`, `BackupUnit` and `PowerRack` carry the computed figures read-only, each with a flag for a lower bound; an unknown figure is null.
+- **Redfish file view**, on the page of a shelf or a backup unit; it needs the change permission for that object.
+  - *Input:* a JSON file with one Redfish resource or an array of them, as saved by the operator's own collector, and the time it was taken (default: now). Resources are recognised by `@odata.type`; where the service published them does not matter. Up to 5 MB, a chosen limit.
+  - *Shelf:* reads `PowerSupply` resources. The result compares their number with `supply_slots` and, matched by `SerialNumber`, `PowerCapacityWatts` with the module's `wattage`; it lists supplies without a module and modules without a supply. Nothing is written.
+  - *Backup unit:* reads `Battery` resources. The result compares the sum of `CapacityRatedWattHours` with `rated_energy`, when every battery states it, and lists serial numbers without a module. It writes the lowest `StateOfHealthPercent.Reading` to `state_of_health` and the time to `observed_at`, and never an entered field.
+  - *Refused:* a file that is not JSON or has no resource of the expected type; the same `@odata.id` twice; a health reading outside 0 to 100; a time in the future or before the stored `observed_at`. Other resource types in the file are counted and ignored.
+- **Not done:** no connection to any power equipment, no live readings and no change to any core field. The derived draw of a shelf's port is shown beside the port, not written to it, so core's own rack utilisation includes the loads on a busbar only when the operator enters that figure.
 
 ## Design risks
 
-1. **Core may grow into this ground.** A maintainer's reply of 27 June 2019 on the netbox-discuss list placed what lies beyond the feed "in the realm of facilities power management, which is well out of scope for NetBox". The announcement of NetBox 4.7 of 3 September 2026 says "The cooling model deliberately mirrors the power model", so core's physical model is still being extended and the 2019 statement may no longer hold. Because every circuit, device and module stays a core object, a later core busway or busbar model would replace the busway and busbar tables and their child tables, not the data (open question Q12).
-2. **Nearest existing things, and what they lack.**
-   - Core power model: panel, feed, port, outlet; no shared conductor, no shelf redundancy, no energy storage. The open core request #18048 "Recursive Power Calculation" (5 thumbs-up) and the closed request #18709 "Allow Devices to be added to Power panels" (closed as not planned) concern its edges.
-   - Core "Power supply" module-type profile: output power per module; no slot count and no redundancy.
-   - `netbox-cabinet-view`: a busbar is one of its mount types, with mechanical subtypes and positions for placing devices; its models hold no voltage, current rating or feed.
-   - `netbox-wyesim`: its README calls it a "Thin, read-only" plugin that analyses three-phase failover and phase balance over core objects; it stores no busway, shelf or battery model.
-   - `netbox-pdu-control` and `axians-netbox-plugin-pdu` concern managed PDUs; their models were not read (open question Q10).
-   - Demand shown in core's discussions is small: #12902 "How to handle many to one power connections (DC bus bar)" (2 upvotes) and #20402 "How to model batteries and rectifiers for each site in NetBox?".
-3. **Reference values move.** Open Rack supplies went from 3 kW to 12 kW and 18 kW between 2022 and 2026 (see also open question Q11), so the plugin seeds no shelf catalogue: slot counts and ratings are entered per shelf or come from core module types. The IEC catalogue shows edition 2.0 of IEC 61439-6 under development, with the IEC's forecast of publication on 22 January 2027; it may change the rating characteristics a busway record should hold.
-4. **Two sums of load.** Core computes rack utilisation from cabled ports; the plugin computes busbar load from connections and derives a shelf's input draw from it (rule 15). Core's own figure agrees only if the operator keeps the shelf port's `allocated_draw` in step. The derived figure assumes that sources share a busbar's load in proportion to their usable capacity (open question Q13).
-5. **The 48 V voltage limits come from one specification.** Rule 7's range fits Open Rack V3; a −48 V telecom plant (Redfish has `DCNeg48V` for it) or another busbar system needs a further voltage class.
+1. **Core may grow into this ground.** A maintainer's reply of 27 June 2019 on the netbox-discuss list placed what lies beyond the feed "in the realm of facilities power management, which is well out of scope for NetBox". The announcement of NetBox 4.7 of 3 September 2026 says "The cooling model deliberately mirrors the power model", so core's physical model is still being extended. Because every circuit, device and module stays a core object, a later core busway or busbar model would replace the plugin's tables, not the data around them.
+2. **Demand is small so far.** Core's discussions show #12902 "How to handle many to one power connections (DC bus bar)" (2 upvotes) and #20402 "How to model batteries and rectifiers for each site in NetBox?".
+3. **Nearest existing things, and what they lack.** Core's power model has no shared conductor, no shelf redundancy and no energy storage; the open request #18048 and the closed request #18709 concern its edges. In `netbox-cabinet-view` a busbar is a mount type for placing devices, without voltage, current rating or feed. `netbox-wyesim` analyses three-phase failover and phase balance over core objects and stores no busway, shelf or battery.
+4. **IEC 61439-6 is not built in.** Its text is sold and was not read. Short-circuit rating, protection degree and the standard's own derating rules are therefore not fields, and the one derating figure is `max_utilization`. The catalogue shows edition 2.0 under development, with a forecast publication date of 17 February 2027 (page read on 25 December 2026).
+5. **Load sharing is an assumption.** The derived draw takes several shelves on one busbar to share the load in proportion to their usable capacity. The Mt. Diablo specification asks for droop and active current sharing between shelves (section 8.2), and the HVDC-LVDC shelf has a port for signals between shelves (section 5.3.5); neither guarantees that proportion. An entered `allocated_draw` on the shelf's port always takes its place.
+6. **Simplified electricity.** Watts are compared with volt-amperes without a power factor, as core does, so that the figures agree with core's. Leg loads are sums of draws, not line currents, and no single leg is checked against the rating. `busbar-over-source` and `shelf-input-short` add up everything that is active: the loss of one shelf, or of one feed of a shelf with two cords, is not judged. Only a busway pair is. Backup time is the rated time at the rated power, because the specifications give one time at one load and no discharge curve.
+7. **Reference values move.** Open Rack supplies went from 3 kW to 12 kW and 18 kW between 2022 and 2026, so the plugin ships no shelf catalogue. The 48 V limits of rule 7 fit Open Rack V3; Open Rack Wide shelves state the same "Narrow-range 48V system" and need no class of their own. A −48 V telecom plant is not covered.
+8. **Left out.** The row-level 800 V DC power unit is known only from one vendor's announcement and has no public specification. The Redfish equipment type `Bus` is not imported, because it does not tell a busway from a rack busbar. Transfer switches, UPS units and generators sit upstream of the panel, where core's model begins.
 
 ## Sources
 
@@ -220,34 +347,16 @@ Read on 24 December 2026:
 - NetBox issues #18048 and #18709, discussions #12902 and #20402: <https://github.com/netbox-community/netbox>
 - `netbox-cabinet-view`, `netbox_cabinet_view/models.py` and `choices.py`: <https://github.com/TheFlyingCorpse/netbox-cabinet-view>
 - `netbox-wyesim`, README: <https://github.com/rahulsanjiv-r/netbox-wyesim>
-- NVIDIA, "Why Scaling AI Compute Performance Requires a New Power Architecture", 11 August 2026 (cited only for the vendor's own forecast and dates): <https://blogs.nvidia.com/blog/800-vdc-power-architecture-ai-factory/>
+- NVIDIA, "Why Scaling AI Compute Performance Requires a New Power Architecture", 11 August 2026 (cited only for the existence of a row-level power unit): <https://blogs.nvidia.com/blog/800-vdc-power-architecture-ai-factory/>
 
-Not read: the text of IEC 61439-6 (Q4); the Redfish specification (Q5); the 800 V DC white paper (Q6); the Open Rack Wide specifications (Q11); the Open Rack V3 HPR and Open Rack Wide output connector specifications (Q1).
+Read on 25 December 2026:
 
-## Open questions
+- Open Rack V3 HPR 2000A DC Power Output Connector, Rev 1.0.0, section 4: <https://www.opencompute.org/documents/ocp-orv3-hpr-2000a-dc-power-output-connector-rev1-0-0-final-pdf/>
+- Open Rack Wide 4000A DC Power Output Connector, Version 1.0.0, sections 4 and 9: <https://www.opencompute.org/wp-content/uploads/2026/12/OCP-ORW-4000A-DC-Power-Output-Connector-REV1.0.0.pdf>
+- Open Rack Wide HVDC-LVDC 160kW Power Shelf, Version 1.0.0, sections 4.1 and 5.2: <https://www.opencompute.org/wp-content/uploads/2026/12/OCP-ORW-HVDC_LVDC-160KW-Power-Shelf-REV1.0.0.pdf>
+- Again, for single points: the Open Rack V3 Power Output Connector (section 3), the BBU shelf (sections 5.1 and 5.2), the BBU module (section 4.4), the 100 kW HVDC-LVDC shelf (sections 3.1 and 5.3.5, and a search of the text for a redundancy statement) and the Mt. Diablo specification (sections 7.1 to 8.2).
+- Redfish schema files `PowerSupply.v1_8_0.json`, `Battery.v1_5_0.json`, `PowerDistribution.v1_7_0.json` and `Sensor.v1_14_0.json`.
+- NetBox 4.7.6 source: `dcim/models/power.py`, `dcim/models/device_components.py`, `dcim/models/racks.py`, `dcim/constants.py`, `dcim/choices.py`, `netbox/jobs.py`, `core/signals.py`.
+- The IEC catalogue page of IEC 61439-6 again, for the forecast date of edition 2.0.
 
-Q1. What current is an Open Rack V3 busbar rated for? The base specification gives the busbar as a figure and states no ampere rating. OCP lists output connector specifications named for 2000 A and 4000 A, which were not read. Reading them settles a default for `RackBusbar.rated_current`.
-
-Q2. What does a BBU shelf draw while charging? Section 5.2 of the shelf specification lists an input power of "1650(275/BBUx6)" under a unit column that reads KW. Revision 0.92 of the module specification lowered the maximum charger input from 275 W to 250 W, and its current table gives a charger input of 0 to 250 W and a total draw from the busbar of 265 W at 5 A per module. Confirmation of the shelf figure settles the default of `charge_power`.
-
-Q3. Which redundancy does the 100 kW HVDC-LVDC shelf run with? Neither the shelf specification nor the specification of its 18 kW supply was found to state one. The answer gives the test figure for that shelf under rule 11.
-
-Q4. What does IEC 61439-6 require of a busway's ratings and tap-off units, and what will its second edition change? The text is sold and was not read. No second edition is published; the IEC catalogue page shows edition 2.0 under development (stage "Preparation of RVD"). Reading the standard, and the new edition once published, settles whether `Busway` needs further rating fields and whether one derating percentage is adequate.
-
-Q5. Where do Redfish services publish these resources, and what do real busways, shelves and battery shelves return? The Redfish specification on dmtf.org could not be opened. A saved response from each kind of equipment settles the import mapping.
-
-Q6. What do the joint 800 V DC white paper of March 2026 and the row-level power unit specify? They are known only from one vendor's page of 11 August 2026. Reading the white paper settles the fields of `PowerRack` and whether a row-level unit needs its own model.
-
-Q7. How is a ±400 V output written in a core power feed, whose `voltage` is one signed number: as 800 with the wiring (three-wire or two-wire) held by the plugin, or, for three wires, as two feeds of +400 and −400? The answer fixes rule 17.
-
-Q8. Should an AC busway carry a power factor? Core compares watts with volt-amperes without one. The answer decides whether the plugin's figures may differ from core's.
-
-Q9. How does backup time change with load? The specifications read give one time at one load. A manufacturer's discharge curve settles whether the time can be scaled to the allocated draw.
-
-Q10. What do `netbox-pdu-control` and `axians-netbox-plugin-pdu` store? Only their descriptions are known. Reading their models settles whether a managed tap-off box should link to their records.
-
-Q11. Do the Open Rack Wide specifications (base specification, 160 kW HVDC-LVDC power shelf) need a further voltage class or shelf kind? They are listed by OCP and were not read.
-
-Q12. Do the NetBox maintainers intend to add busway, busbar or battery objects to core? Asking them before building settles design risk 1.
-
-Q13. How do several shelves on one busbar share its load, and what is a shelf's efficiency at its usual load? The supply specifications read give efficiency at peak or full load and describe current sharing between the supplies of a shelf. Measured input and output power of shelves in service settle the derived draw of rule 15 and a default for `efficiency`.
+Not read: the text of IEC 61439-6, which is sold, and the Redfish specification, which this design does not depend on.

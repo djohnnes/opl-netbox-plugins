@@ -6,258 +6,307 @@
 
 ## Problem
 
-A GPU operator (a GPU cloud, an AI platform team, a university cluster) cuts expensive accelerators into smaller, isolated slices and hands each slice to a tenant, a virtual machine or a Kubernetes cluster. NVIDIA calls this Multi-Instance GPU (MIG): one physical GPU is split into up to seven hardware-isolated GPU instances (four on the A30), each with its own share of compute and memory. Three questions then have no good home today:
+A GPU operator (a GPU cloud, an AI platform team, a university cluster) cuts expensive accelerators into smaller, isolated slices and hands each slice to a tenant, a virtual machine or a Kubernetes cluster. NVIDIA calls this Multi-Instance GPU (MIG): one physical GPU is split into up to seven hardware-isolated GPU instances, each with its own share of compute and memory. Three questions then have no good home today:
 
-1. *Which slice layouts are possible on this GPU model, and is the planned layout one the hardware will actually accept?* MIG profile names such as `1g.10gb` differ per GPU model and memory size, and placement is constrained by position, not only by size.
+1. *Which slice layouts are possible on this GPU model, and is the planned layout one the hardware will accept?* MIG profile names such as `1g.10gb` differ per GPU model and memory size, and placement is constrained by position, not only by size.
 2. *Which physical card, in which server and rack slot, is "device 3" that Kubernetes reports or "gpu:a100_3g.20gb" that Slurm schedules?* The schedulers know their own identifiers. They do not know the NetBox device, module, rack position or tenant.
 3. *How many partitions has each tenant been promised, and how many are planned?*
 
-NetBox core holds the GPU card as a `dcim.Module` whose module type uses the "GPU" module-type profile. It does not hold partitions. The scheduler-side state (live claims, running jobs) is owned by Kubernetes or Slurm and would be stale seconds after a copy, so this plugin deliberately does **not** copy it. It records the **intended** layout, the **identity mapping** between NetBox objects and scheduler names, and the **tenant quota**.
+NetBox core holds the GPU card as a `dcim.Module` whose module type uses the "GPU" module-type profile. It does not hold partitions. The state on the scheduler side (live claims, running jobs) is owned by Kubernetes or Slurm and would be stale seconds after a copy, so this plugin does **not** copy it. It records the **intended** layout, the **identity mapping** between NetBox objects and scheduler names, and the **tenant quota**.
 
 ## Standards
 
-Dates are those of the pages read on 21 December 2026.
+There is no open standard for GPU partitions. The design follows these vendor and project documents:
 
 - **NVIDIA MIG User Guide.**
-  - *Supported MIG profiles* page: profile names, instance counts, fraction of streaming multiprocessors (SMs, the GPU's compute units) and fraction of memory, per GPU model; the meaning of the name suffixes.
-  - *Concepts* page: placement rules, and the terms GPU Instance (GI) and Compute Instance (CI). The page has not been checked again since the statements below were taken from it (open question Q1).
-  - *Getting started* page: the minimum driver per GPU model (prerequisites table); `nvidia-smi mig -lgip` lists profiles with their IDs; `nvidia-smi mig -lgipp` prints the possible placements per profile in the form `{<start indices>}:<slice count>`.
-- **NVIDIA GPU Operator, MIG with Kubernetes**: the `single` and `mixed` strategies. The page has not been checked again (open question Q2).
-- **Kubernetes Dynamic Resource Allocation (DRA).**
-  - Core DRA: "Stable since Kubernetes v1.35", "first available in the v1.30 release", feature gate `DynamicResourceAllocation` locked (DRA concepts page, last modified 23 November 2026).
-  - *Partitionable devices*: "Stable since Kubernetes v1.38", feature gate `DRAPartitionableDevices` locked (DRA features page). An older source reported KEP-4815 at beta in v1.36; the current page is newer and is the one followed.
-  - *Device compatibility groups*: "Alpha since Kubernetes v1.37; disabled by default", so the plugin does not model them.
-  - ResourceSlice field names: from the example on the DRA features page, `apiVersion: resource.k8s.io/v1` (see DeviceIdentity).
-- **Slurm GRES (Generic RESource)**, page labelled "Version 26.11":
-  - the `--gres` job option takes "the form `name[:type:count]`"; the page's MIG node example is `NodeName=tux[1-16] gres=gpu:a100:1,gpu:a100_3g.20gb:2` in `slurm.conf`;
-  - `AutoDetect=nvml` in `gres.conf` for nodes with MIGs;
-  - the type "must be a substring of the "MIG Profile" string as reported by the node in its slurmd log under the `debug2` log level";
-  - "The sanity-check AutoDetect mode is not supported for MIGs."
-- **NetBox 4.7.6** (release 4.7.6 of 24 November 2026; code read in the NetBox 4.7.6 source, paths relative to the `netbox/` folder of the source tree):
-  - the "GPU" profile is loaded by migration `dcim/migrations/0206_load_module_type_profiles.py:19` from `dcim/migrations/initial_data/module_type_profiles/gpu.json`;
-  - its schema has three attributes: `gpu` (string, title "GPU", gpu.json:14-17), `memory` (integer, title "Memory (GB)", **required**, gpu.json:18-25) and `interface` (string, one of `PCIe 4.0`, `PCIe 4.0 x8`, `PCIe 4.0 x16`, `PCIe 5.0 x16`, gpu.json:5-13). The database row in a running NetBox 4.7.6 instance holds the same schema (read with `manage.py shell`, 21 December 2026);
-  - a module type points at its profile through `ModuleType.profile` (FK, PROTECT, `dcim/models/modules.py:126`); the attribute values sit in `ModuleType.attribute_data` (JSON, modules.py:168) and are validated against the profile's schema in `ModuleType.clean()` (modules.py:293-299). `ModuleTypeProfile.name` is unique (modules.py:96-100);
-  - `dcim.Module` has `device` (modules.py:379), `module_bay` (384), `module_type` (389), `status` (`ModuleStatusChoices`: offline, active, planned, staged, failed, decommissioning; `dcim/choices.py:261-270`), `serial` (max 50 characters, modules.py:400) and `asset_tag` (unique, modules.py:405);
-  - plugin models extend `NetBoxModel` (`netbox/models/__init__.py:134`).
-
-Not read, so marked where used: the NVML (NVIDIA Management Library) placement API, the GPU Operator page of the current release (open question Q2), the AWS Parallel Computing Service page (a secondary source) and NVIDIA's driver release notes (open questions Q3 and Q8).
+  - *Concepts*: a GPU Instance combines memory slices, compute (SM) slices and engines. "As GPU Instances are created and destroyed at different locations, fragmentation can occur", and the position of one instance decides what fits next to it.
+  - *Supported MIG profiles*: profile names, fractions of memory and compute, and number of instances per GPU model.
+  - *Getting started*: the minimum driver per GPU model, and the commands `nvidia-smi mig -lgip` (profiles) and `nvidia-smi mig -lgipp` (possible placements, written `{<start indices>}:<slice count>`). MIG devices do not survive a reboot of the system.
+- **NVML** (`nvml.h`, API version 13): a placement is the "index of first occupied memory slice" and the "number of memory slices occupied"; a new GPU instance fails when it overlaps occupied memory slices; a profile ID is unique within the device.
+- **NVIDIA GPU Operator**, MIG strategies `single` and `mixed`, and the `none` default of the NVIDIA Kubernetes device plugin.
+- **Kubernetes Dynamic Resource Allocation (DRA)**, `resource.k8s.io/v1`. A driver publishes devices in a `ResourceSlice` with `spec.driver`, `spec.pool.name` and `spec.devices[].name`. Partitionable devices are stable since Kubernetes v1.38.
+- **Slurm GRES**: `slurm.conf` names GPUs as `gpu:<type>:<count>`, for example `gres=gpu:a100:1,gpu:a100_3g.20gb:2`. The type must be a substring of the "MIG Profile" string the node logs. Slurm expects MIG devices to be partitioned already.
+- **NetBox 4.7.6**: the "GPU" module-type profile has the attributes `gpu`, `memory` (integer, in GB, required) and `interface`. A module type points at its profile through `profile` and holds the values in `attribute_data`.
 
 ## Data model
 
-**Core models used.** `dcim.Module` (the GPU card), `dcim.ModuleType`, `dcim.ModuleTypeProfile`, `dcim.Device`, `virtualization.VirtualMachine`, `virtualization.Cluster`, `ipam.Service`, `tenancy.Tenant`, all confirmed in NetBox 4.7.6. All plugin models extend `NetBoxModel`. Every generic relation is a `ContentType` foreign key plus a `PositiveBigIntegerField` object id, as core `ipam.Service` holds its parent (`ipam/models/services.py:162-171`).
+The plugin has nine models. All extend `NetBoxModel`. A generic relation is a `ContentType` foreign key plus an object id, as in NetBox core. A field is optional and empty by default unless it is marked required or has a default.
 
-### Reference data (shipped, editable, versioned)
+### Reference data
 
-The key design decision: **placement is data, not arithmetic.** A sum of slice sizes is a necessary check only. NVIDIA states that "the physical position of one GPU Instance will play a role in which other GPU Instances can be instantiated next to it" and that creating and destroying instances at different places fragments the GPU (Concepts page; open question Q1). The valid layouts therefore come from a per-GPU-model **placement table**: for each profile, the list of start positions it may occupy and the number of slices it occupies there.
+The key design decision: **placement is data, not arithmetic.** A sum of slice sizes is a necessary check only. The valid layouts come from a placement table per GPU model: for each profile, the start positions it may take.
 
-**MigGpuModel**: one row per GPU product and memory size.
+**MigGpuModel**: one GPU product at one memory size.
 
-- `name` (unique, for example "H100 80GB"), `slug` (unique).
-- `module_types`: many-to-many to `dcim.ModuleType`; the module types (for example the PCIe and SXM variants) whose cards are this GPU model. Matching is by explicit link, never by guessing from text.
-- `memory_gb`: positive integer.
-- `compute_slices_total`: positive integer; 7 for the A100, H100 and B200, 4 for the A30 (the "fraction of SMs" column: `x/7`, `x/4`).
-- `memory_slices_total`: positive integer; 8 for A100, H100 and B200, 4 for A30 (the "fraction of memory" column: `x/8`, `x/4`).
-- `mig_supported`: boolean.
-- `minimum_driver`: optional text, the driver floor of the getting-started prerequisites table: A100 "R450 (>= 450.80.02)", A30 "R460 (>= 460.73.01)", H100 "R525 (>= 525.85.12)", B200 "R570 (>= 570.133.20)".
-- `reference_source` (URL), `reference_date` (date): where and when the rows were taken.
-- `placement_origin`: choice `imported-from-driver`, `typed-from-documentation`, `none`. See rule 1.
+- `name`, `slug`: unique, required.
+- `memory_gb`: positive integer, required.
+- `mig_supported`: boolean, default true. A GPU without MIG can be recorded too; it is only ever handed out whole.
+- `compute_slices_total`, `memory_slices_total`: positive integers, required when `mig_supported` is true and empty otherwise.
+- `minimum_driver`: text, dotted digits such as `525.85.12`.
+- `placement_origin`: `none`, `documentation` or `driver`; required, default `none`. With `none` the placement table is not in use (rule 5).
+- `reference_source` (URL), `reference_date` (date), `reference_driver` (text): where and when the rows were taken, and the driver version when known.
 
-**MigProfile**: one row per profile name on one GPU model.
+**MigModuleType**: which cards are this GPU model.
 
-- `gpu_model`: FK to `MigGpuModel` (PROTECT). Unique on (`gpu_model`, `name`).
-- `name`: text, exactly as NVIDIA writes it without the "MIG " prefix (`1g.10gb`, `1g.10gb+me`, `7g.80gb`). Suffixes defined on the supported-profiles page: `+me` "includes at least one media engine (NVDEC, NVENC, NVJPG, or OFA)"; `+gfx` "adds graphics API support", new in the GB20X architecture; `+me.all` allocates all media engines, no graphics; `-me` excludes all media engines. Of the four seeded GPU models only `+me` occurs; the other three appear in the RTX PRO and Thor tables.
-- `compute_slices`: positive integer, the numerator of the fraction of SMs; equal to `compute_slices_total` where the page writes "Full".
-- `memory_slices`: positive integer, the numerator of the fraction of memory written over `memory_slices_total` (the page writes 1g.20gb on H100 as `1/4`, stored as 2 of 8); `memory_slices_total` where the page writes "Full".
-- `memory_gb`: positive integer, the nominal size in the name. The driver reports less (4.75 for `1g.5gb` in the guide's `-lgip` sample), so the value is a label, not a capacity.
-- `max_instances`: positive integer, the "Number of Instances Available" column.
-- `nvml_profile_id`: optional integer, informational. The guide's A100 40GB `-lgip` sample shows 19 `1g.5gb`, 20 `1g.5gb+me`, 15 `1g.10gb`, 14 `2g.10gb`, 9 `3g.20gb`, 5 `4g.20gb`, 0 `7g.40gb`. Whether IDs are stable across GPU models or drivers is an open question (Q4).
+- `module_type`: one-to-one to `dcim.ModuleType`, required, `CASCADE`. A module type is therefore at most one GPU model.
+- `gpu_model`: FK to `MigGpuModel`, required, `PROTECT`.
 
-Seeded profile rows (supported-profiles page, read 21 December 2026; compute and memory fractions in brackets):
+One GPU model can have several module types, for example the PCIe and SXM variants. The link is made by the operator, never guessed from text.
 
-| GPU model | Profiles: name (instances) [SMs, memory] |
-| --- | --- |
-| H100 80GB | 1g.10gb (7) [1/7, 1/8], 1g.10gb+me (1) [1/7, 1/8], 1g.20gb (4) [1/7, 2/8], 2g.20gb (3) [2/7, 2/8], 3g.40gb (2) [3/7, 4/8], 4g.40gb (1) [4/7, 4/8], 7g.80gb (1) [7/7, full] |
-| A100 40GB | 1g.5gb (7) [1/7, 1/8], 1g.5gb+me (1) [1/7, 1/8], 1g.10gb (4) [1/7, 2/8], 2g.10gb (3) [2/7, 2/8], 3g.20gb (2) [3/7, 4/8], 4g.20gb (1) [4/7, 4/8], 7g.40gb (1) [7/7, full] |
-| A30 24GB | 1g.6gb (4) [1/4, 1/4], 1g.6gb+me (1) [1/4, 1/4], 2g.12gb (2) [2/4, 2/4], 2g.12gb+me (1) [2/4, 2/4], 4g.24gb (1) [4/4, full] |
-| B200 180GB | 1g.23gb (7) [1/7, 1/8], 1g.23gb+me (1) [1/7, 1/8], 1g.45gb (4) [1/7, 2/8], 2g.45gb (3) [2/7, 2/8], 3g.90gb (2) [3/7, 4/8], 4g.90gb (1) [4/7, 4/8], 7g.180gb (1) [full, full] |
+**MigProfile**: one profile name on one GPU model.
 
-A100 80GB, H200, GB200, B300, H20 and the other supported GPUs have tables on NVIDIA's pages that were not read (open question Q5). That the H100 80GB and A100 80GB share profile names has not been checked (open question Q5).
+- `gpu_model`: FK, required, `CASCADE`.
+- `name`: text, required, as NVIDIA writes it without the "MIG " prefix (`1g.10gb`, `1g.10gb+me`).
+- `compute_slices`, `memory_slices`: positive integers, required.
+- `memory_gb`: positive integer, required; the size in the name. The driver reports a little less, so the value is a label, not a capacity.
+- `max_instances`: positive integer, required.
+- `minimum_driver`: text, dotted digits, for a profile that needs a newer driver than its GPU model.
+- `nvml_profile_id`: integer, 0 or higher, written by the import, informational. An ID identifies a profile only within one device, so nothing is matched by it across captures.
+- Unique together: `gpu_model`, `name`.
 
-**MigPlacement**: one row per allowed start of a profile.
+**MigPlacement**: one allowed start of a profile.
 
-- `profile`: FK to `MigProfile` (CASCADE).
-- `start_slot`: non-negative integer, zero-based, below `memory_slices_total`.
-- `slice_count`: positive integer, the number of slices the instance occupies from that start.
-- Unique on (`profile`, `start_slot`).
+- `profile`: FK, required, `CASCADE`.
+- `start_slot`: integer, 0 or higher, required; the first memory slice.
+- `slice_count`: positive integer, required; the memory slices occupied from there.
+- Unique together: `profile`, `start_slot`.
 
-**Where the placement table comes from.** NVIDIA's documentation shows placements of most models only as figures, which cannot be read as text. The one textual source is the output of `nvidia-smi mig -lgipp`. The getting-started page prints it in full for an A100 40GB:
+### Reference rows that ship with the plugin
 
-| Profile (ID) | Placements |
-| --- | --- |
-| 1g.5gb (19) | `{0,1,2,3,4,5,6}:1` |
-| 1g.5gb+me (20) | `{0,1,2,3,4,5,6}:1` |
-| 1g.10gb (15) | `{0,2,4,6}:2` |
-| 2g.10gb (14) | `{0,2,4}:2` |
-| 3g.20gb (9) | `{0,4}:4` |
-| 4g.20gb (5) | `{0}:4` |
-| 7g.40gb (0) | `{0}:8` |
+`manage.py load_gpu_reference` creates the rows below. It creates a GPU model together with its profiles and placement rows, and only when no GPU model with that name or slug exists. An existing GPU model is left exactly as it is, so an operator's edits and imported placements are safe; profiles it lacks are listed. The slug is the name in lower case with hyphens and without brackets, for example `a100-40gb` and `h100-96gb-gh200`.
 
-Therefore:
+Every model with seven compute and eight memory slices has the same seven profiles, which differ only in name:
 
-1. The A100 40GB placement rows are seeded from that printed sample, with `placement_origin = typed-from-documentation` and the page as `reference_source`. The driver version of the sample is not stated on the page (open question Q6).
-2. Every other model's placement rows are **imported from the driver**: the operator runs `nvidia-smi mig -lgipp` once per GPU model on a real card and loads the text with `manage.py import_mig_placements <gpu-model-slug> <file>`, which sets `placement_origin = imported-from-driver`. The plugin ships no placement row it cannot trace to such an output.
-3. In the A100 40GB sample `slice_count` equals the memory-fraction numerator for all seven profiles. Whether this holds for other models is an open question (Q7); the plugin stores both values and never derives one from the other.
-4. Until a model has placement rows, its plans are checked by rules 2 to 4 only, and the plan page says "placement not judged for this GPU model".
+| Position | Compute | Memory | Instances |
+| --- | --- | --- | --- |
+| P1 | 1 of 7 | 1 of 8 | 7 |
+| P2 (the `+me` profile) | 1 of 7 | 1 of 8 | 1 |
+| P3 | 1 of 7 | 2 of 8 | 4 |
+| P4 | 2 of 7 | 2 of 8 | 3 |
+| P5 | 3 of 7 | 4 of 8 | 2 |
+| P6 | 4 of 7 | 4 of 8 | 1 |
+| P7 | 7 of 7 | 8 of 8 | 1 |
 
-### Planning objects
+| GPU model | Minimum driver | P1 (P2 is P1 with `+me`) | P3 | P4 | P5 | P6 | P7 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A100 40GB | 450.80.02 | 1g.5gb | 1g.10gb | 2g.10gb | 3g.20gb | 4g.20gb | 7g.40gb |
+| A100 80GB | 450.80.02 | 1g.10gb | 1g.20gb | 2g.20gb | 3g.40gb | 4g.40gb | 7g.80gb |
+| H100 80GB | 525.85.12 | 1g.10gb | 1g.20gb | 2g.20gb | 3g.40gb | 4g.40gb | 7g.80gb |
+| H100 94GB | 525.85.12 | 1g.12gb | 1g.24gb | 2g.24gb | 3g.47gb | 4g.47gb | 7g.94gb |
+| H100 96GB (GH200) | 525.85.12 | 1g.12gb | 1g.24gb | 2g.24gb | 3g.48gb | 4g.48gb | 7g.96gb |
+| H200 141GB | 550.90.07 | 1g.18gb | 1g.35gb | 2g.35gb | 3g.71gb | 4g.71gb | 7g.141gb |
+| B200 180GB | 570.133.20 | 1g.23gb | 1g.45gb | 2g.45gb | 3g.90gb | 4g.90gb | 7g.180gb |
+| GB200 186GB | 570.133.20 | 1g.23gb | 1g.47gb | 2g.47gb | 3g.93gb | 4g.93gb | 7g.186gb |
+| B300 288GB | 580.82.07 | 1g.34gb | 1g.67gb | 2g.67gb | 3g.135gb | 4g.135gb | 7g.269gb |
+| GB300 252GB | 595.58.03 | 1g.31gb | 1g.63gb | 2g.63gb | 3g.126gb | 4g.126gb | 7g.251gb |
+
+The other models have equal compute and memory fractions; the number of instances is in brackets:
+
+| GPU model | Slices | Minimum driver | Profiles |
+| --- | --- | --- | --- |
+| A30 24GB | 4 | 460.73.01 | 1g.6gb (4), 1g.6gb+me (1), 2g.12gb (2), 2g.12gb+me (1), 4g.24gb (1) |
+| RTX PRO 6000 Blackwell 96GB | 4 | 575.51.03 | 1g.24gb (4), 1g.24gb+me (1), 1g.24gb+gfx (4), 1g.24gb+me.all (1), 1g.24gb-me (4), 2g.48gb (2), 2g.48gb+gfx (2), 2g.48gb+me.all (1), 2g.48gb-me (2), 4g.96gb (1), 4g.96gb+gfx (1) |
+| RTX PRO 5000 Blackwell 48GB | 2 | 575.57.08 | 1g.24gb (2), 1g.24gb+me (1), 1g.24gb+gfx (2), 1g.24gb+me.all (1), 1g.24gb-me (2), 2g.48gb (1), 2g.48gb+gfx (1) |
+| RTX PRO 4500 Blackwell 32GB | 2 | 575.64 | 1g.16gb (2), 1g.16gb+gfx (2), 1g.16gb+me.all (1), 1g.16gb-me (2), 2g.32gb (1), 2g.32gb+gfx (1) |
+
+On these four models the number before `g` is the number of compute slices and of memory slices. `minimum_driver` of a single profile is set where the guide states it: 470 for `1g.5gb+me` (A100 40GB) and `1g.6gb+me`, 525 for `1g.10gb` (A100 40GB) and `2g.12gb+me`.
+
+Placement rows ship for one model only, the A100 40GB, because it is the only one whose `-lgipp` output the guide prints as text. Its `placement_origin` is `documentation`; the page does not state the driver version of the sample, so `reference_driver` is empty.
+
+| Profile | `start_slot` | `slice_count` |
+| --- | --- | --- |
+| 1g.5gb | 0, 1, 2, 3, 4, 5, 6 | 1 |
+| 1g.5gb+me | 0, 1, 2, 3, 4, 5, 6 | 1 |
+| 1g.10gb | 0, 2, 4, 6 | 2 |
+| 2g.10gb | 0, 2, 4 | 2 |
+| 3g.20gb | 0, 4 | 4 |
+| 4g.20gb | 0 | 4 |
+| 7g.40gb | 0 | 8 |
+
+Every other model starts with `placement_origin` `none`. Its rows are imported from the driver of a real card, or typed in by the operator. Until then its plans are checked by rules 2 to 4, and the plan page says "placement not judged for this GPU model".
+
+### Planning
 
 **GpuPartitionPlan**: the planned state of one physical GPU.
 
-- `module`: one-to-one FK to `dcim.Module` (CASCADE): the GPU card. Its device is `module.device`.
-- `gpu_model`: FK to `MigGpuModel` (PROTECT).
-- `mode`: choice `whole` (the GPU is handed out undivided) or `mig`. A time-sliced mode is **not** offered: NVIDIA's pages read here do not describe it, and a secondary source (AWS) states that time-slicing has no effect on MIG instances and that sharing one MIG instance uses MPS (Multi-Process Service); whether time-sliced or MPS sharing should be modelled is an open question (Q8).
-- `status`: choice `planned`, `active`, `decommissioning`.
-- `mig_enabled_observed`: optional boolean, last observed MIG mode. Read-only in the form and REST serializer; written only by the import command.
-- `comments`.
+- `module`: one-to-one to `dcim.Module`, required, `PROTECT`; the GPU card. Its server is `module.device`.
+- `gpu_model`: FK to `MigGpuModel`, `PROTECT`; never empty in the database. It may be left out in the form, the import and the REST API and is then filled from the module type in `save()`.
+- `mode`: `whole` (the GPU is handed out undivided) or `mig`; required, default `mig`.
+- `status`: `planned`, `active` or `decommissioning`; required, default `planned`.
+- `tenant` (FK to `tenancy.Tenant`, `PROTECT`) and `assigned_object` (generic relation to `virtualization.VirtualMachine`, `virtualization.Cluster` or `ipam.Service`): who has the GPU, used only with mode `whole`.
+- `purpose`, `comments`: text.
 
 **PartitionInstance**: one planned GPU instance.
 
-- `plan`: FK to `GpuPartitionPlan` (CASCADE).
-- `profile`: FK to `MigProfile` (PROTECT).
-- `start_slot`: optional non-negative integer; required when the GPU model has placement rows (rule 5).
-- `tenant`: optional FK to `tenancy.Tenant` (PROTECT).
-- `assigned_object_type` (FK to `ContentType`, limited to `virtualization.virtualmachine`, `virtualization.cluster`, `ipam.service`) and `assigned_object_id` (positive big integer), together the generic relation `assigned_object`; both empty while the slice is unallocated.
-- `purpose`: text; `status`: choice `planned`, `allocated`, `released`.
-- Scheduler names (all optional, all informational, never validated against a scheduler):
-  - `mig_uuid`: the identifier the driver reports for the instance (format: open question Q9);
-  - `dra_device_name`: the device `name` in the Kubernetes ResourceSlice;
-  - `slurm_gres_type`: the Slurm GRES type string, for example `a100_3g.20gb` from the page's example `gres=gpu:a100:1,gpu:a100_3g.20gb:2`.
-
-### Later objects
-
-**GpuNodePolicy**: the Kubernetes MIG strategy of one GPU server.
-
-- `device`: one-to-one FK to `dcim.Device`.
-- `strategy`: choice `single`, `mixed`, `none` (no MIG on this node). From the GPU Operator page as summarised in a source read earlier (open question Q2): under `single`, MIG devices are advertised as plain `nvidia.com/gpu`, all MIG devices on the node use the same profile and MIG is enabled on every GPU; under `mixed`, per-profile resources such as `nvidia.com/mig-1g.10gb` are exposed.
-- `cluster`: optional FK to `virtualization.Cluster`, the Kubernetes cluster the node belongs to.
-
-**DeviceIdentity**: the bridge, one per physical GPU.
-
-- `module`: one-to-one FK to `dcim.Module`. The serial number is the module's own `serial` field (modules.py:400) and is not copied.
-- `gpu_uuid`: text, the driver's GPU UUID (format: open question Q10).
-- `pcie_address`: text in `domain:bus:device.function` form (a general convention; no primary source has been checked, open question Q11).
-- `driver_version`: text, the last observed driver version.
-- `dra_driver`, `dra_pool`: texts naming `spec.driver` and `spec.pool.name` of the ResourceSlice that publishes this GPU.
-- `dra_device_name`: the `spec.devices[].name` of the whole-GPU device in that slice.
-- `slurm_node_name`: the node name in `slurm.conf`.
-- `slurm_gres_name_type`: the `name:type` the node uses for the whole GPU (for example `gpu:a100`).
-- `observed_at`: date and time an import last confirmed the mapping; read-only in forms.
-
-The DRA field names above (`spec.driver`, `spec.pool.name`, `spec.pool.generation`, `spec.pool.resourceSliceCount`, `spec.nodeName`, `spec.devices[].name`, `spec.sharedCounters[]`, `spec.devices[].consumesCounters[].counterSet`) were read in the example ResourceSlices of the device-compatibility-groups section of the DRA features page (`apiVersion: resource.k8s.io/v1`); the partitionable-devices section itself links elsewhere for examples. The attributes a vendor driver publishes for a MIG device are the driver's own and are an open question (Q12), which is why the plugin stores only names and no attribute copies.
+- `plan`: FK, required, `CASCADE`.
+- `profile`: FK to `MigProfile`, required, `PROTECT`.
+- `start_slot`: integer, 0 or higher (rule 5).
+- `status`: `planned`, `allocated` or `released`; required, default `planned`. A released instance has been given back; it still occupies its slots until the row is deleted.
+- `tenant`: FK to `tenancy.Tenant`, `PROTECT`.
+- `assigned_object`: generic relation to the same three models.
+- `purpose`: text.
+- Scheduler names, informational and never checked against a scheduler: `mig_uuid` (text, up to 96 characters), `dra_device_name`, `slurm_gres_type` (for example `a100_3g.20gb`).
+- Unique together: `plan`, `start_slot`, when `start_slot` is set.
 
 **TenantGpuQuota**: what a tenant was promised.
 
-- `tenant` (FK), `gpu_model` (FK), `profile` (optional FK; empty means "any profile of the model").
-- `intended_count`: positive integer.
-- `valid_from`, `valid_until` (optional): dates.
+- `tenant`: FK, required, `PROTECT`. `gpu_model`: FK to `MigGpuModel`, required, `PROTECT`.
+- `unit`: `profile`, `any_profile` or `whole_gpu`; required.
+- `profile`: FK to `MigProfile`, `PROTECT`; set with unit `profile` and empty otherwise.
+- `intended_count`: positive integer, required.
+- `valid_from`: date, required. `valid_until`: date.
 - `contract_reference`: text.
-- Computed on the page, not stored: planned and allocated instances for that tenant, model and profile.
+
+### Identity
+
+**DeviceIdentity**: the names one physical GPU has elsewhere.
+
+- `module`: one-to-one to `dcim.Module`, required, `CASCADE`. The serial number is the module's own `serial` and is not copied.
+- `gpu_uuid`: text, up to 96 characters, unique when set. NVML describes a five-part hexadecimal string of at most 96 characters, and the guide shows it with the prefix `GPU-`. The form is not checked, so that a driver's own spelling is never refused.
+- `pcie_address`: text, `domain:bus:device.function` in hexadecimal, as NVML defines it. The domain is padded to eight digits, as `nvidia-smi` prints it (`00000000:36:00.0`), and the value is stored in lower case.
+- `driver_version`: text, dotted digits.
+- `mig_enabled`: boolean or empty; the MIG mode last seen.
+- `dra_driver`, `dra_pool`, `dra_device_name`: `spec.driver`, `spec.pool.name` and `spec.devices[].name` of the whole GPU in its ResourceSlice.
+- `slurm_node_name`: the node name in `slurm.conf`. `slurm_gres`: the `name:type` of the whole GPU, for example `gpu:a100`.
+- `observed_at`: date and time, read-only; when an import last confirmed the row.
+
+The names are stored without a check because the drivers choose them. NVIDIA's own DRA driver, for example, uses the driver name `gpu.nvidia.com`, the node name as pool name, and device names such as `gpu-0` and `gpu-0-mig-1g5gb-19-0`, which contain the index of the GPU and not its identity. The attributes that a driver publishes are not copied.
+
+**GpuNodePolicy**: the Kubernetes MIG strategy of one GPU server.
+
+- `device`: one-to-one to `dcim.Device`, required, `CASCADE`.
+- `strategy`: `none`, `single` or `mixed`; required, default `none`, as in the NVIDIA device plugin.
+- `cluster`: FK to `virtualization.Cluster`, `SET_NULL`; the Kubernetes cluster the node belongs to.
 
 ## Rules enforced on save
 
-Each rule is raised in the model's `clean()` so the form, REST API and CSV import give the same refusal. A rule that spans several rows (rules 3 to 5) is checked in `PartitionInstance.clean()` against the plan's other instances and again in `GpuPartitionPlan.clean()`.
+The rules sit in each model's `clean()`, so the UI form, CSV import and the REST API refuse the same input. A rule over several instances is checked when an instance is saved, against the other instances of the plan, and when the plan is saved. Two values are filled or changed in `save()`: the `gpu_model` of a plan and the form of `pcie_address`; `clean()` applies the same step before it checks. A deletion is refused by `PROTECT` where the use is a foreign key. Where it depends on a status, a placement or a generic relation, a `pre_delete` receiver raises `AbortRequest`; NetBox's own receiver does not empty generic relations, so the use is still there to be found.
 
-1. **Placement origin matches the rows.** A `MigGpuModel` with `placement_origin = none` has no `MigPlacement` rows; a `MigPlacement` row cannot be saved for a model whose origin is `none`.
-2. **Profile belongs to the plan's GPU model.** `PartitionInstance.profile.gpu_model` equals `plan.gpu_model`.
-3. **Counts per profile.** The number of instances of one profile in a plan is at most `profile.max_instances`.
-4. **Compute and memory budgets (necessary, not sufficient).** The sum of `compute_slices` of a plan's instances is at most `compute_slices_total`, and the sum of `memory_slices` at most `memory_slices_total`. Both are checked because they are separate columns on the page (1g.10gb on the H100 uses 1/7 of the SMs and 1/8 of the memory). A passing budget check never means the layout is valid.
-5. **Placement (the real check).** When the model has placement rows: every instance has a `start_slot`; (`profile`, `start_slot`) exists in `MigPlacement`; and the half-open intervals [`start_slot`, `start_slot` + `slice_count`) of the plan's instances do not overlap. Any hardware constraint beyond the imported table is not judged, and the plan page says "valid against the imported table", never "valid".
-6. **One mode per GPU.** A plan with `mode = whole` has no `PartitionInstance` rows, and a plan's GPU model has `mig_supported = true` when `mode = mig`. This is the plugin's own consistency rule.
-7. **Plan matches the card.** `plan.module.module_type` is one of `plan.gpu_model.module_types`. When that module type uses the "GPU" profile and its `attribute_data` holds `memory`, the value equals `gpu_model.memory_gb`.
-8. **Module is a GPU.** The module of a plan or of a `DeviceIdentity` has a module type whose `profile.name` is `GPU`, or that is linked to a `MigGpuModel`; any other module is refused. A module type belongs to at most one `MigGpuModel`.
-9. **Assignment targets.** `assigned_object_type` is one of the three allowed types and the object exists. Tenant agreement when the instance has a tenant: a VM's or cluster's `tenant`, when set, equals it; for a service, the tenant of its parent device or VM, when set, equals it (`ipam.Service` has no tenant of its own; a service whose parent is an FHRP group is not judged).
-10. **Allocated means owned and assigned.** Status `allocated` needs `tenant` and `assigned_object`; status `planned` or `released` may have neither.
-11. **Reference data is protected.** `MigGpuModel` and `MigProfile` rows used by a plan or instance cannot be deleted (PROTECT). While a profile is used, its `compute_slices`, `memory_slices` and `max_instances` cannot be changed, and its `MigPlacement` rows cannot be edited in the UI or API. The import command may replace placement rows only if every existing plan of that model still passes rule 5; otherwise it changes nothing and lists the failing plans.
-12. *(later)* **Driver floor.** For an `active` plan whose module has a `DeviceIdentity.driver_version`, a version below `gpu_model.minimum_driver` is refused. The comparison of NVIDIA version strings (`R525 (>= 525.85.12)`) is taken on the dotted number in brackets.
-13. *(later)* **Kubernetes `single` strategy.** For a device whose `GpuNodePolicy.strategy` is `single`, all `mig` plans on the device's modules use one profile name across all their instances, and no plan on the device has `mode = whole`. Both halves restate the Operator page as summarised in a source read earlier (open question Q2).
-14. *(later)* **Identity uniqueness.** `gpu_uuid` is unique when set; (`dra_driver`, `dra_pool`, `dra_device_name`) is unique when all three are set; `pcie_address` is unique among the modules of one device. (`slurm_node_name`, `slurm_gres_name_type`) is **not** unique: several GPUs of one node share `gpu:a100`.
-15. *(later)* **Quota sanity.** `valid_until`, when set, is not before `valid_from`; two quotas with the same tenant, model and profile (an empty profile counting as its own value) do not overlap in time.
+**Reference data**
+
+1. The slices of a profile are not more than the totals of its GPU model, and the totals are not lowered below them or below an existing placement row. Only a GPU model with `mig_supported` has profiles, and `mig_supported` cannot be cleared while it has any, or while a plan of the model has mode `mig`. A placement lies inside the GPU: `start_slot` plus `slice_count` is at most `memory_slices_total`. `placement_origin` can leave `none` only when the model has at least one placement row and every instance of the model, whatever its status, that has a `start_slot` passes rule 5. It can be set back to `none` at any time. While it is `none`, rows can be entered, changed and deleted in any order. While it is not `none`, the last placement row of the model cannot be deleted on its own.
+2. What is in use is protected. A GPU model or profile used by a plan, instance or quota cannot be deleted. While a profile is used by an instance, its `name`, `compute_slices`, `memory_slices` and `max_instances` cannot change, nor can the slice totals of its GPU model. While `placement_origin` is not `none`, a placement row on which an instance stands cannot be changed or deleted. The two rules on deleting placement rows hold when the deletion is started on the row itself; rows that go with an unused profile or GPU model are not refused. A `MigModuleType` row cannot be changed or deleted while a module of that type has a plan; the module type itself is then protected as well.
+
+**Plans and instances**
+
+3. The module type of the plan's module is linked to a GPU model by `MigModuleType`, and `gpu_model` is that model; this is checked when the plan is created and when `gpu_model` changes, so that a plan can still be wound down after its card was changed. `gpu_model` cannot change while the plan has instances. The mode `mig` needs `mig_supported` when the plan is created or its mode or GPU model changes. The module of a plan cannot change after creation. An instance belongs to a plan with mode `mig`, and its profile belongs to the GPU model of the plan. The mode cannot become `whole` while the plan has instances.
+4. The instances of one profile in a plan are at most `max_instances`. The sum of `compute_slices` is at most `compute_slices_total`, and the sum of `memory_slices` at most `memory_slices_total`. Instances of every status count. These budgets are necessary, not sufficient.
+5. When `placement_origin` is not `none`, an instance needs a `start_slot` when it is created, when its profile or slot changes, and when its plan is moved to `active`. The pair of profile and `start_slot` is in `MigPlacement`, and the slots of the plan's instances (`start_slot` up to `start_slot` plus `slice_count` minus 1) do not overlap. With `none` a `start_slot` may be entered but is not judged. An instance that was saved without a `start_slot` before the table was in use is shown with a warning; it can still be edited otherwise and released. The plan page says "valid against the placement table", never "valid".
+6. Status and assignment agree:
+   - an `allocated` instance has a tenant and an `assigned_object`, and its plan was `active` when it was allocated;
+   - a `planned` instance may have a tenant, as a reservation, but no `assigned_object`;
+   - a `released` instance has neither;
+   - a plan cannot go back to `planned` while it has an allocated instance or, with mode `whole`, an `assigned_object`. It can go to `decommissioning`; its instances then stay allocated until they are released, but no further one can be allocated.
+7. With mode `whole` the plan may have a tenant; an `assigned_object` needs a tenant and is first set while the plan is `active`. With mode `mig` both are empty on the plan.
+8. The assigned object is one of the three allowed types and exists. When it has a tenant of its own, that tenant equals the tenant of the instance or plan. A service has no tenant field, so the tenant of its parent device or virtual machine is compared; a service whose parent is an FHRP group is not judged. The comparison is made when the tenant or the assigned object of the instance or plan is set or changed.
+
+**Identity and quota**
+
+9. The module of a `DeviceIdentity` has a module type that uses the module-type profile named `GPU` or is linked by `MigModuleType`. The three `dra_` fields together are unique when all are set. `pcie_address` is unique among the modules of one device. `slurm_node_name` with `slurm_gres` is not unique, because several GPUs of a node share one type.
+10. The profile of a quota belongs to its GPU model. `valid_until` is not before `valid_from`. Two quotas with the same tenant, GPU model, unit and profile do not overlap in time; an empty `valid_until` means no end.
+
+Conditions shown as warnings on the page of the object and in the list filter "has warnings":
+
+- **Card and model.** The `memory` attribute of the module type differs from `memory_gb` of the linked GPU model, or the type of the module was changed and is no longer linked to the plan's GPU model.
+- **Driver.** The plan is `active` and `driver_version` of the card is lower than `minimum_driver` of the GPU model or of a profile in the plan. Versions are compared number by number; `525` is the same as `525.0.0`. It is a warning because the driver version is an observation, and an observation is never refused.
+- **MIG mode.** The plan is `active` and `mig_enabled` does not match its mode.
+- **Node strategy.** The active plans of a device do not fit its `GpuNodePolicy`: with `single`, either no plan has mode `mig`, or all have it, each has at least one instance, and all instances use one profile name; with `none`, no plan has mode `mig`. It is a warning because plans change one at a time, and a node could otherwise never be moved from one profile to another.
+- **Tenant.** The tenant of an assigned object was changed afterwards and differs.
+- **Quota.** More is planned and allocated for a tenant than the quota valid today promises.
+
+**Deletion.** An allocated instance cannot be deleted; it is released first. A plan with an allocated instance or an `assigned_object` cannot be deleted; otherwise its instances go with it. A module with a plan cannot be deleted, and so neither can its device. A virtual machine, cluster or service cannot be deleted while an instance or plan is assigned to it, because the slice would otherwise look handed out to nobody. Identity rows and node policies are deleted with their module or device.
 
 ## UI, API and integrations
 
-- **GPU tab on every `dcim.Module` and `dcim.Device`**: shows the plan, the instance layout drawn as a slot strip (slots 0 to `memory_slices_total` − 1) with each instance on its start slot, free slots, budgets, tenants, and "placement not judged" where rule 5 could not run.
-- **Next free placement**: a REST action "suggest placement for profile X on plan Y" returning the first start that passes rules 3 to 5, and "list valid layouts" for planning. Both use only the table.
-- **Import and export**:
-  - profile and placement import from `nvidia-smi mig -lgip` and `-lgipp` text (the `import_mig_placements` command; the same parser behind a REST upload);
-  - *(later)* identity import from a JSON file produced by a small collector the operator runs (a DRA ResourceSlice dump and the Slurm `scontrol show node` output). The collector is a separate script, not part of the plugin; the file format is the plugin's own and is documented in the plugin. How identity data will be collected is an open question (Q15).
-- **Drift report** *(later)*: compares the observed MIG layout from the collector with the plan and lists differences. It reports; it never writes to Kubernetes or Slurm.
-- **REST and GraphQL**: all models, nested brief objects, filters by tenant, GPU model, profile, device, module, status; search index on GPU model name, profile name and the scheduler names.
-- **Tenant view** *(later)*: a tab on `tenancy.Tenant` with the instances and quotas, and the difference between promised and planned.
-- **Not done**: no writes to Kubernetes, Slurm or the GPU; no copy of live claims; no billing.
+- **Standard views:** list, detail, add, edit, CSV import, bulk edit and bulk delete for every model, with REST and GraphQL; filters by tenant, GPU model, profile, device, status and warnings; a search index on GPU model names, profile names, UUIDs and scheduler names.
+- **GPU tab** on module and device pages: per GPU the plan, the instances drawn on a strip of slots 0 to `memory_slices_total` minus 1, the free slots, the budgets, the tenants, the identity and the warnings.
+- **Tenant tab:** the instances and whole GPUs of a tenant, and per valid quota the promised, planned and allocated numbers. A quota with unit `profile` counts instances of that profile, `any_profile` all instances on that GPU model, and `whole_gpu` plans with mode `whole`. Planned instances count when they carry the tenant; released ones do not count. A whole GPU counts as allocated when it has an `assigned_object`, else as planned.
+- **Next free placement:** `GET /api/plugins/gpu-partitions/plans/<id>/available-placements/?profile=<id>` returns the start slots that pass rules 4 and 5, lowest first. A `POST` with the same input and an optional `tenant` creates a `planned` instance at the lowest one, under a lock on the plan. Both are refused for a plan with mode `whole`, and when `placement_origin` is `none`. The answer to a full GPU is an empty list for `GET` and a refusal for `POST`.
+- **Possible layouts:** `GET /api/plugins/gpu-partitions/gpu-models/<id>/layouts/` lists full layouts as numbers per profile, for example `{"3g.20gb": 1, "2g.10gb": 1, "1g.5gb": 2}`. A combination is listed when at least one arrangement of it takes no further instance, and one such set of start slots is given with it. With `?plan=<id>` only layouts that contain the plan's present instances are listed. It is refused when `placement_origin` is `none`. For the A100 40GB rows above it lists 64 different layouts.
+- **Not done:** no writes to Kubernetes, Slurm or a GPU, no copy of live claims, no billing.
 
-## First version and later
+### Import of placements
 
-**First version:** `MigGpuModel`, `MigProfile`, `MigPlacement` with the import command; `GpuPartitionPlan`, `PartitionInstance` with rules 1 to 11; the GPU tab; the suggest action; REST and GraphQL. Seeded with the H100 80GB, A100 40GB, A30 24GB and B200 180GB profile rows and the A100 40GB placement rows from the guide.
+`manage.py import_mig_placements <gpu-model-slug> <lgip-file> <lgipp-file> [--gpu-index 0] [--driver <version>] [--dry-run]`, and a REST action on the GPU model with the same input. The two files are the output of `nvidia-smi mig -lgip` and `nvidia-smi mig -lgipp` from one run on one server with a card of that model. `-lgipp` prints only profile IDs, so the first file is needed to find the names.
 
-**Later:** `DeviceIdentity` and `GpuNodePolicy` (rules 12 to 14) and the collector format; `TenantGpuQuota` (rule 15) and the tenant view; the drift report; a DRA partitionable-device view (counter sets); further GPU models.
+1. From `-lgip` the import reads, for the given GPU index, the lines `MIG <name> <ID> <free>/<total>`; from `-lgipp` the lines `GPU <index> Profile ID <ID> Placements: {<starts>}:<count>` (also written `Placement`, and with or without a space before the colon).
+2. It is refused when a file has no such line for the index, when an ID of the second file is missing in the first, when a profile name is unknown for the GPU model (the operator adds the profile first), when rule 1 fails, or when an instance of an existing plan with a `start_slot` would no longer pass rule 5. The refusal names every profile or plan concerned, and nothing is changed.
+3. Otherwise, in one transaction, it sets `placement_origin` to `none`, replaces all placement rows of the model, writes `nvml_profile_id`, and sets `placement_origin` to `driver`, which runs the check of rule 1. It also sets `reference_date` to today and `reference_driver` to the given version. `reference_source` is emptied.
+4. It reports, without refusing, profiles that the driver does not list (they get no placement and so cannot be planned), a total that differs from `max_instances`, and a count that differs from `memory_slices`.
 
-## Remaining data task
+Placement rows on which instances stand can be replaced this way or, by hand, after `placement_origin` was set to `none`; in both cases rule 1 checks all instances before the new table is in use.
 
-Beyond the first version, a small data task captures placement tables from real cards of the other three models.
+### Import of identities and drift report
+
+`manage.py import_gpu_state <file> [--dry-run]` and `POST /api/plugins/gpu-partitions/import-state/` read a JSON file of the plugin's own format. The operator's collector writes it; fetching the data from the servers, Kubernetes or Slurm is not part of the plugin, but an example file is in its documentation.
+
+```json
+{
+  "format": "netbox-gpu-partitions/1",
+  "observed_at": "2026-12-25T08:00:00Z",
+  "nodes": [
+    {
+      "device": "gpu-node-01",
+      "site": "zrh1",
+      "driver_version": "550.90.07",
+      "slurm_node_name": "tux1",
+      "gpus": [
+        {
+          "serial": "1234567890",
+          "uuid": "GPU-e86cb44c-6756-fd30-cd4a-1e6da3caf9b0",
+          "pcie_address": "00000000:36:00.0",
+          "mig_enabled": true,
+          "slurm_gres": "gpu:a100",
+          "dra": {"driver": "gpu.nvidia.com", "pool": "gpu-node-01", "device": "gpu-0"},
+          "instances": [
+            {
+              "profile": "3g.20gb",
+              "start": 4,
+              "uuid": "MIG-c7384736-a75d-5afc-978f-d2f1294409fd",
+              "dra_device": "gpu-0-mig-3g20gb-9-4",
+              "slurm_gres_type": "a100_3g.20gb"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+Required are `format`, `observed_at`, `nodes`, in a node `device` and `gpus`, in a GPU `mig_enabled` and either `serial` or `pcie_address`, and in an instance `profile` and `start`. A missing `instances` means "not collected": instances are then neither written nor compared. An empty list means that the GPU has none. `site` is the slug of the site; instead of `device` and `site`, `device_id` can give the NetBox id. An unknown key is refused, so that a misspelt one is noticed.
+
+- **Matching.** A node is matched by name and, when given, site; a name that fits several devices is an error of that node. A GPU is matched to a module of that device by `serial`, and without a serial, or when no module has it, by the `pcie_address` of an existing identity, unless that module has another serial number than the file gives. A serial that several modules of the device share matches none of them. What cannot be matched is listed and not stored; the rest is imported.
+- **Writing.** For a matched GPU the import creates or updates the `DeviceIdentity`. A key that is missing from the file leaves its field as it is. For each instance of the plan with the same profile and start slot it writes `mig_uuid`, `dra_device_name` and `slurm_gres_type`; a MIG device gets a new UUID when it is created again, so the last one seen wins. It writes these fields only, without running the other rules, because they are observations. The import never changes a plan, an instance's place or its status. Data with an `observed_at` older than the stored one is skipped. When a value that rule 9 or `gpu_uuid` keeps unique, `pcie_address` included, now belongs to another card, it is first removed from the identity that held it.
+- **Drift report.** The answer lists for each GPU: observed but without a plan; mode differs; profiles missing on the GPU; profiles missing in the plan; and instances with the right profile at another start slot, shown as "moved". The last is separate because the NVIDIA driver chooses the positions itself when several profiles are created together. An instance with the status `planned` that is not on the GPU is not reported while its plan is not `active`. The report is returned and shown, not stored.
 
 ## Design risks
 
-1. **Overlap with NetBox Labs' NVIDIA integration.** The Labs/NVIDIA post of 13 October 2026 says NVIDIA's configuration manager (NVCM) reads "devices, interfaces, cabling, IPAM, overlays, partitions, domains" from NetBox. The post does not mention MIG or GPU partitions, so "partitions" most likely means fabric (network) partitions, but the post does not define the term (open question Q13). The Labs provider and companion plugin are described as Apache-2.0 and have not been inspected. Before building, the plugin's models must be read to confirm it holds no GPU slice objects. If it later adds some, this plugin should become an importer or extension rather than a rival.
-2. **Overlap with `netbox-ai`.** Its README (read 21 December 2026): AGPL-3.0, NetBox 4.6; `GpuDevice` references "a core `dcim` hardware record" (whether a module is not stated) and derives VRAM from a `gpu` module-type profile, by default from an attribute named `vram_gb` (setting `gpu_vram_attribute`) of the optional netbox-inventory plugin's profile; `InferenceDeployment` places a model on a GPU. It says nothing about MIG, partitions or MCP. NetBox core's own "GPU" profile names the attribute `memory`, not `vram_gb` (gpu.json:18). Risks: both plugins may want to own "the GPU of a module"; the AGPL licence means code must not be copied across licences. Proposal: link by `dcim.Module` only, never by importing its classes, and expose each instance's `memory_gb` through the API so `netbox-ai` could read the VRAM of a partition.
-3. **Placement table maintenance.** Outside the one A100 40GB sample, a card's driver is the only textual source. The table must be captured per GPU model and driver generation, and new generations need new captures. Whether placements differ for the same GPU model between driver versions is an open question (Q3).
-4. **Core profile too narrow.** The core "GPU" profile's `interface` enum lists four PCIe values only (gpu.json:5-13), so an SXM card cannot record its interface there. The plugin does not depend on `interface`; it reads only the profile name and `memory`.
-5. **Stability of scheduler vocabularies.** DRA partitionable devices are stable only since v1.38 per the current page, while an older source reported beta in v1.36; a cluster on an older Kubernetes behaves differently. Slurm's GRES type rule is a substring match on a string reported at `debug2` log level, which is fragile. Hence names are stored as free text and never validated against the schedulers.
-6. **Stale identity data.** The bridge is only as fresh as the last collector run. `observed_at` is shown, and the drift report is the control; there is no push from the scheduler side.
-7. **Undecided points.** Which GPU models are in scope in the first release (Q14), whether the A100 80GB and H200 profile tables should be read before the first version (Q5), whether time-sliced and MPS sharing should be modelled at all (Q8), and how identity data will be collected (Q15) are listed under Open questions.
+- **Placement tables need real cards.** For every model except the A100 40GB the only textual source is a card's driver. NVIDIA's open-source test library (`go-nvml`) holds placement tables for more models, but they are not used, because its H100 table gives `3g` profiles three slices where the guide gives four of eight.
+- **Rules beyond the table.** The plugin judges position, budgets and counts only. Limits that come from media engines (`+me.all` takes all of them) or from older drivers (before release R510 a `4g` and a `3g` profile could not be combined on an A100) are not judged.
+- **Placements may change with the driver.** No source that was read says whether they do. `reference_driver` records the version, and a new import replaces the table.
+- **Not modelled.** Compute Instances, the subdivision of a GPU instance; time-slicing and MPS, which share a GPU without hardware isolation and are settings of the scheduler; DRA counter sets and compatibility groups, which are the scheduler's own state.
+- **GPUs without rows.** The H20 is supported by MIG, but the guide has no profile table for it; the operator can enter it by hand. The Thor iGPU shares the system memory and has no memory slices, so it does not fit this model.
+- **Vendor.** The partition model is NVIDIA's. Other vendors' GPUs can be recorded only as whole GPUs.
+- **Overlap with NetBox Labs' NVIDIA integration.** The models of `netbox-nv-config-manager` are fabric models: overlays, VXLANs, InfiniBand keys, NVLink domains, resource blocks and configuration state. Its "partitions" are InfiniBand and NVLink partitions. It holds no GPU slices.
+- **Overlap with [`netbox-ai`](https://github.com/JamesonRGrieve/netbox-ai)** (AGPL-3.0; its README names NetBox 4.6 and 4.7). It places models on whole GPUs by their memory. Its README does not mention MIG or partitions. This plugin uses none of its code and does not depend on it.
+- **Stale identity data.** The identities are as fresh as the last import. `observed_at` is shown beside them.
+- **Core profile.** The `interface` attribute of the core "GPU" profile lists PCIe values only, so an SXM card cannot record its interface there. The plugin reads only the profile name and `memory`.
 
 ## Sources
 
-- <https://docs.nvidia.com/datacenter/tesla/mig-user-guide/supported-mig-profiles.html> (read 21 December 2026)
-- <https://docs.nvidia.com/datacenter/tesla/mig-user-guide/getting-started-with-mig.html> (read 21 December 2026)
-- <https://docs.nvidia.com/datacenter/tesla/mig-user-guide/concepts.html> (not checked again; open question Q1)
-- <https://docs.nvidia.com/datacenter/tesla/mig-user-guide/supported-gpus.html> (not checked again; its content has not been checked)
-- <https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-operator-mig.html> (not checked again; open question Q2)
-- <https://kubernetes.io/docs/concepts/scheduling-eviction/dynamic-resource-allocation/> (read 21 December 2026)
-- <https://kubernetes.io/docs/concepts/resource-management/dynamic-resource-allocation/dra-features/> (read 21 December 2026)
-- <https://slurm.schedmd.com/gres.html> (read 21 December 2026)
-- <https://docs.aws.amazon.com/pcs/latest/userguide/mig-configuration.html> (secondary source; open question Q8)
-- <https://netboxlabs.com/blog/nvidia-netbox-labs-ai-data-center-partnership> (not checked again; open question Q13)
-- The `netbox-ai` project README on GitHub (read 21 December 2026)
-- NetBox 4.7.6 source: `dcim/migrations/initial_data/module_type_profiles/gpu.json`, `dcim/migrations/0206_load_module_type_profiles.py`, `dcim/models/modules.py`, `dcim/choices.py`, `ipam/models/services.py`, `netbox/models/__init__.py`
+Read on 21 December 2026:
 
-## Open questions
+- Kubernetes documentation: the DRA concepts page.
+- NetBox 4.7.6 code: `dcim/migrations/0206_load_module_type_profiles.py`, `dcim/choices.py`, `ipam/models/services.py`, `netbox/models/__init__.py`.
 
-Q1. The NVIDIA MIG *Concepts* page has not been checked again since its placement rules and the quoted sentence on the position of GPU instances were taken from it. Checking again it would confirm the wording and any figures that rule 5 and the placement-table design rest on.
+Read on 25 December 2026:
 
-Q2. The NVIDIA GPU Operator MIG page of the current release has not been read. It would settle whether the `single` and `mixed` strategies behave as `GpuNodePolicy.strategy` and rule 13 state (same profile on all MIG devices of a node and MIG on every GPU under `single`; per-profile resources under `mixed`).
-
-Q3. The NVML placement API and NVIDIA's driver release notes have not been read. Do the placements printed by `nvidia-smi mig -lgipp` for one GPU model differ between driver versions? The answer decides whether placement rows must carry a driver version and how often tables must be captured again.
-
-Q4. Are NVML profile IDs (`nvml_profile_id`; 19, 20, 15, 14, 9, 5, 0 in the A100 40GB sample) stable across GPU models and driver versions? A capture from several models and drivers, or NVIDIA documentation, would settle whether the field can be more than informational.
-
-Q5. The profile tables of the A100 80GB, H200, GB200, B300, H20 and the other supported GPUs on NVIDIA's pages have not been read, and it has not been checked that the H100 80GB and A100 80GB share profile names. Should the A100 80GB and H200 tables be read before the first version is built, and which of the remaining models go into the seed data?
-
-Q6. Which driver version produced the A100 40GB `nvidia-smi mig -lgipp` sample on the getting-started page? The page does not state it; the `reference_source` of the seeded placement rows would record it once known.
-
-Q7. Does `slice_count` equal the numerator of the memory fraction (`memory_slices`) on GPU models other than the A100 40GB? A `-lgipp` capture on a real card of each model in scope would settle it; the plugin stores both values in either case.
-
-Q8. Should time-sliced and MPS sharing be modelled at all? NVIDIA's pages read here do not describe time-slicing; the statement that time-slicing has no effect on MIG instances and that sharing one MIG instance uses MPS comes from a secondary source (AWS) and has not been checked against NVIDIA's documentation.
-
-Q9. What is the format of the MIG instance UUID the driver reports (`mig_uuid`)? Output from a real card, or NVIDIA documentation, would settle whether the field needs a format check.
-
-Q10. What is the format of the driver's GPU UUID (`gpu_uuid`)? The same kind of source as Q9 would settle whether a format check is possible.
-
-Q11. Which primary source defines the `domain:bus:device.function` format of `pcie_address`? It is a general convention that has not been checked against a specification.
-
-Q12. Which attributes does a vendor driver publish in a Kubernetes ResourceSlice for a MIG device? They are the driver's own and have not been read; the plugin stores only names and no copies of attributes until this is known.
-
-Q13. What do "partitions" mean in the NetBox Labs/NVIDIA post of 13 October 2026, and which models does the NetBox Labs/NVIDIA plugin hold? Reading the plugin's models settles whether it holds GPU slice objects, in which case this plugin should become an importer or extension of it.
-
-Q14. Which GPU models are in scope for the first release? The seed data covers the H100 80GB, A100 40GB, A30 24GB and B200 180GB; the choice decides which placement tables must be captured from real cards.
-
-Q15. How will identity data (scheduler names, GPU UUIDs, driver versions) be collected? The collector script and its file format depend on the answer.
+- The README of the `netbox-ai` project: <https://github.com/JamesonRGrieve/netbox-ai>.
+- NVIDIA MIG User Guide: Concepts, Supported GPUs, Supported MIG profiles and Getting started.
+- NVIDIA `nvml.h`, API version 13, in the `go-nvml` repository, and the GPU definitions of its test library.
+- NVIDIA GPU Operator: GPU Operator with MIG; the README of the NVIDIA Kubernetes device plugin.
+- The source of the NVIDIA DRA driver (`kubernetes-sigs/dra-driver-nvidia-gpu`, main branch, version v0.6.0-dev): device names, pool names and attributes.
+- Kubernetes documentation: the DRA features page. Slurm documentation: the GRES page.
+- The README and models of `netboxlabs/netbox-nv-config-manager`, and the NetBox Labs article on NVIDIA of 13 October 2026.
+- NetBox 4.7.6 code: `dcim/migrations/initial_data/module_type_profiles/gpu.json`, `dcim/models/modules.py`, `dcim/models/devices.py`, `virtualization/models/`, `core/signals.py`.

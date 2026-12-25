@@ -173,7 +173,7 @@ Two conditions are shown as warnings instead of being refused:
 - Anycast locators with the same prefix whose sets of function value, behaviour and flavours differ. SIDs are entered one at a time, so a refusal would make the first entry impossible. Fields that are local to each router are not compared.
 - A block or locator prefix that was changed in IPAM afterwards, so that the plan no longer satisfies rule 2 or 3.
 
-A device, interface, VRF, L2VPN, IP address or prefix that the plan uses cannot be deleted while it is used. The same holds for a plan object that another one refers to, such as a SID in a segment list, a policy bound to a SID, an affinity or a definition. The paths, lists, segments and members of a policy that is not active are deleted with it.
+A device, interface, VRF, L2VPN, IP address or prefix that the plan uses cannot be deleted while it is used. The same holds for a plan object that another one refers to, such as a SID in a segment list, a policy bound to a SID, an affinity or a definition. All these are foreign keys with `PROTECT`. The sets of affinities are many-to-many fields, which NetBox empties before a plugin could look at them; each set therefore has its own link table, whose key to the affinity is `PROTECT` and whose key to the definition or path is `CASCADE`. The link tables have no views of their own and are not counted as models. The paths, lists, segments and members of a policy that is not active are deleted with it.
 
 ## UI, API and integrations
 
